@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>The Merge Museum</title>
+<meta name="claude:search" content="A walkable 3D online exhibition called The Merge Museum, for the campaign Meet in the Middle. Visitors follow a guided route through sunlit galleries on the history of Tzu Chi University and Tzu Chi University of Science and Technology, their three campuses, the 2024 merger, and what students say changed, collecting passport stamps along the way. It plays like a virtual museum walkthrough with calm generative ambient music, keyboard, mouse and touch controls.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=Noto+Sans+TC:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: warm, playful museum host; sunlit galleries, honest about the hard parts
+   IDEA: a real walk-through museum, two roots (TCU blue, TCUST teal) flowing into one middle
+   PICTURE: the 3D space itself, full screen, with a thin museum HUD
+   COLOUR and TYPE: each gallery its own living colour; Tzu Chi blue ties the HUD; Sora + Noto Sans TC
+   LAYOUT: full-bleed canvas; room label top-left, passport top-right, prompt bottom-centre, joystick on touch */
+:root{color-scheme:light dark;--blue:#5b7fc7;--ink:#0f1b2d;--acc:#ff5a3c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:#0f1b2d;font:16px/1.5 Sora,"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;color:var(--ink)}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+canvas#c:active{cursor:grabbing}
+.hud{position:fixed;z-index:2;pointer-events:none}
+#room{top:max(14px,env(safe-area-inset-top));left:14px;background:rgba(255,255,255,.93);border-radius:14px;padding:8px 14px;box-shadow:0 6px 24px rgba(0,0,0,.18);max-width:min(340px,52vw)}
+#room small{display:block;font-size:13px;color:#53627a}
+#room b{font-size:16px;color:var(--blue);display:block;line-height:1.25}
+#pass{top:max(14px,env(safe-area-inset-top));right:14px;background:var(--blue);color:#fff;border-radius:14px;padding:8px 10px 8px 12px;display:flex;align-items:center;gap:8px;pointer-events:auto;box-shadow:0 6px 24px rgba(0,0,0,.2);flex-wrap:wrap;justify-content:flex-end;max-width:60vw}
+#pass span{font-size:13px}
+#stamps{display:flex;gap:4px}
+#gamesCt{font-size:12px;opacity:.9;border-left:1px solid rgba(255,255,255,.35);padding-left:8px}
+#stamps i{width:20px;height:20px;border-radius:50%;border:2px dashed rgba(255,255,255,.6);display:grid;place-items:center;font:700 11px Sora;font-style:normal}
+#stamps i.on{background:#fff;color:var(--blue);border:2px solid #fff;animation:pop .5s}
+@keyframes pop{0%{transform:scale(.2)}70%{transform:scale(1.35)}100%{transform:scale(1)}}
+.hb{background:none;border:0;color:#fff;font:600 13px Sora;cursor:pointer;min-height:32px;padding:0 6px;border-left:1px solid rgba(255,255,255,.35)}
+#prompt{left:50%;bottom:max(28px,env(safe-area-inset-bottom));transform:translateX(-50%);display:none;pointer-events:auto}
+#prompt button{font:600 16px Sora;background:var(--acc);color:#fff;border:0;border-radius:999px;padding:12px 22px;min-height:44px;cursor:pointer;box-shadow:0 8px 28px rgba(255,90,60,.4);white-space:nowrap}
+#prompt kbd{font:600 12px Sora;background:rgba(255,255,255,.25);border-radius:6px;padding:2px 6px;margin-left:8px}
+.touch #prompt kbd{display:none}
+#sub{left:50%;bottom:100px;transform:translateX(-50%);width:min(640px,90vw);text-align:center;background:rgba(15,27,45,.88);color:#fff;border-radius:14px;padding:12px 18px;display:none;font-size:16px}
+#sub small{display:block;color:#9fb6d8;font-size:13px}
+#toast{left:50%;top:max(70px,calc(env(safe-area-inset-top) + 60px));transform:translateX(-50%);background:#fff;color:var(--blue);border-radius:999px;padding:8px 18px;font-weight:600;box-shadow:0 8px 30px rgba(0,0,0,.2);display:none;white-space:nowrap}
+#help{left:14px;bottom:max(14px,env(safe-area-inset-bottom));font-size:13px;color:#fff;background:rgba(15,27,45,.6);border-radius:10px;padding:6px 10px}
+#joy{position:fixed;z-index:3;left:24px;bottom:max(24px,env(safe-area-inset-bottom));width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.2);border:2px solid rgba(255,255,255,.55);display:none;touch-action:none}
+#joy i{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,.9)}
+.touch #joy{display:block}.touch #help{display:none}
+.layer{position:fixed;inset:0;z-index:5;display:grid;place-items:center;padding:20px;background:rgba(15,27,45,.6);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+
+.card{background:#fff;color:var(--ink);border-radius:22px;max-width:540px;width:100%;padding:clamp(22px,5vw,36px);box-shadow:0 30px 80px rgba(0,0,0,.35);max-height:92vh;overflow:auto}
+.card h1{font-size:clamp(34px,7vw,48px);line-height:1.05;margin:0 0 6px;color:var(--blue);text-wrap:balance}
+.card h2{font-size:26px;line-height:1.1;margin:0 0 10px;color:var(--blue)}
+.card .zh{font-size:19px;font-weight:600;margin:0 0 14px;color:#17806f}
+.card p{margin:0 0 14px}
+.card ul,.card ol{margin:0 0 16px;padding-left:20px;font-size:15px}
+.card .note{font-size:13px;color:#53627a}
+.film{display:block;text-align:center;text-decoration:none;box-sizing:border-box;margin-top:10px;background:#e0798b}.go.ghost{background:#eef1fb;color:#33415c}
+.credits{max-width:760px;margin:14px auto 0;font-size:13px}.credits summary{cursor:pointer}.credits a{color:inherit}
+.go{font:700 17px Sora;background:var(--blue);color:#fff;border:0;border-radius:999px;padding:14px 26px;min-height:48px;cursor:pointer;width:100%}
+.go:disabled{opacity:.6;cursor:wait}
+.go:focus-visible,#prompt button:focus-visible,.hb:focus-visible,.rl button:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
+.rl{list-style:none;padding:0!important;display:grid;gap:6px}
+.rl button{width:100%;text-align:left;font:600 15px Sora;border:1px solid #d6dfeb;background:#f6f9fd;border-radius:12px;padding:10px 14px;min-height:44px;cursor:pointer;color:var(--ink);display:flex;gap:10px;align-items:center}
+.rl button i{font-style:normal;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:13px;flex:none}
+.rl button small{color:#53627a;font-weight:400;margin-left:auto}
+.stampbig{width:118px;height:118px;margin:4px auto 16px;border-radius:50%;border:5px solid var(--blue);color:var(--blue);display:grid;place-items:center;text-align:center;font:700 14px/1.15 Sora;transform:rotate(-12deg);animation:pop .6s}
+#load{font-size:13px;color:#53627a;margin-top:10px;text-align:center}
+@media(prefers-reduced-motion:reduce){#stamps i.on,.stampbig{animation:none}}
+.gtag{display:inline-block;color:#fff;font:600 12px Sora;border-radius:999px;padding:3px 10px;margin:0 0 6px}
+#gbox{margin:6px 0 16px}
+.gopts{display:grid;gap:8px}.gopts.row{grid-template-columns:repeat(3,minmax(0,1fr))}
+.gopts button,.gbtn{font:600 15px Sora;border:1px solid #e3dcef;background:#f8f5ff;color:#3b3a5a;border-radius:14px;padding:10px 14px;min-height:44px;cursor:pointer;text-align:left}
+.gopts.row button{text-align:center}.gbtn{background:#5b7fc7;color:#fff;border:0;text-align:center}
+.gopts button.bad{background:#ffd6de;border-color:#e0607a;animation:shake .35s}.gopts button.good{background:#d4f1e6;border-color:#33997f}
+@keyframes shake{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+.tl{list-style:none;padding:0;margin:0 0 10px;display:grid;gap:6px}.tl li{background:#eef3fd;border-radius:12px;padding:8px 12px;font-size:14px}.tl b{color:#5b7fc7;margin-right:6px}
+.gq{font-weight:700;font-size:18px}
+.mem{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.mem button{aspect-ratio:1/1.05;border:0;border-radius:14px;background:linear-gradient(135deg,#c4a8ec,#f5a3b5);cursor:pointer;font:600 14px Sora;color:transparent;padding:6px;min-height:64px}
+.mem button.up{background:#fff;color:#3b3a5a;box-shadow:inset 0 0 0 2px #c4a8ec}.mem button.done{background:#d4f1e6;color:#24443c;box-shadow:none}
+.gslide{display:flex;align-items:center;gap:12px;margin:8px 0 12px}.gslide input{flex:1;accent-color:#e0607a;min-height:44px}.gslide b{font-size:22px;color:#e0607a;min-width:3em;text-align:right}
+.gwin{font-weight:700;color:#33997f}
+#hc{width:100%;max-width:340px;display:block;margin:0 auto;border-radius:16px;touch-action:none;background:#f4effc}
+
+/* landing page (pastel) */
+.landing{position:fixed;inset:0;z-index:6;overflow-y:auto;overflow-x:hidden;background:#fffaf7;color:#3b3a5a;-webkit-overflow-scrolling:touch}
+.landing h1,.landing h2,.landing h3{color:#3b3a5a;text-wrap:balance}
+.lnav{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:12px;padding:10px max(5vw,16px);background:rgba(255,250,247,.9);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid #f3e3df}
+.lnav b{color:#5b7fc7;white-space:nowrap}
+.lnav .scroll{display:flex;gap:4px;margin-left:auto;overflow-x:auto}
+.lnav button{font:600 14px Sora;background:none;border:0;color:#3b3a5a;padding:8px 12px;border-radius:999px;cursor:pointer;min-height:40px;white-space:nowrap}
+.lnav button:hover{background:#fce6e1}
+.hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px;align-items:center;padding:clamp(28px,5vw,64px) max(5vw,16px);background:linear-gradient(135deg,#fce6e1,#e3ecfd 55%,#dcf4ea)}
+.kicker{font-weight:600;color:#e0798b;margin:0 0 8px}
+.hero h1{font-size:clamp(38px,6vw,64px);line-height:1.02;margin:0 0 14px}
+.hero h1 span{display:block;font-size:.55em;color:#5b7fc7;margin-top:6px}
+.lead{font-size:18px;max-width:34em;margin:0 0 20px}
+.hero .go{width:auto;padding:16px 34px;background:#5b7fc7;box-shadow:0 10px 30px rgba(91,127,199,.35)}
+#load{text-align:left;color:#6b6a85}
+.hero-art{position:relative;min-height:340px;display:flex;align-items:flex-end;justify-content:center;gap:2%}
+.arch{position:absolute;inset:4% 6% 0;border-radius:999px 999px 24px 24px;background:linear-gradient(#fff,#fff3ec);box-shadow:inset 0 -18px 0 #f7d9c9,0 20px 40px rgba(180,150,170,.25)}
+.hero-art img{position:relative;height:min(300px,58vw);width:auto;filter:drop-shadow(0 10px 8px rgba(80,70,90,.18));animation:bob 2.6s ease-in-out infinite}
+.hero-art img:nth-child(3){animation-delay:.4s}.hero-art img:nth-child(4){animation-delay:.8s}.hero-art img:nth-child(5){animation-delay:1.2s}
+@keyframes bob{50%{transform:translateY(-8px)}}
+.band{padding:clamp(32px,5vw,64px) max(5vw,16px)}
+.band h2{font-size:clamp(30px,4vw,42px);line-height:1.08;margin:0 0 14px}
+.b-blush{background:#fff3f0}.b-blue{background:#eef3fd}.b-mint{background:#ebf8f2}.b-butter{background:#fff7e0}.b-lav{background:#f4effc}.b-pink{background:#ffeef3}
+.wide{max-width:46em;font-size:17px}.sm{font-size:16px;margin-top:18px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:22px 0}
+.stats div{background:#fff;border-radius:20px;padding:18px 20px;box-shadow:0 8px 24px rgba(224,121,139,.12)}
+.stats b{display:block;font-size:clamp(32px,4vw,44px);color:#e0798b;line-height:1.1}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:8px}
+.landing .card{background:#fff;border-radius:20px;padding:20px 22px;box-shadow:0 8px 24px rgba(120,120,170,.1);max-width:none;max-height:none;color:#3b3a5a}
+.landing .card h3{margin:0 0 6px;font-size:19px}.landing .card p{margin:0}
+.note{font-size:13px;color:#7d7a95}
+.rooms{list-style:none;padding:0;margin:20px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.rooms li{background:var(--c);border-radius:20px;padding:18px 20px;display:grid;gap:4px}
+.rooms b{width:36px;height:36px;border-radius:50%;background:#fff;display:grid;place-items:center;color:#3b3a5a}
+.rooms span{font-weight:700;font-size:17px}.rooms small{font-size:14px;color:#4d4b66}
+.msg{text-align:center}.msg .big{font-size:clamp(22px,3vw,30px);font-weight:700;max-width:28em;margin:0 auto 12px;line-height:1.3;color:#3b3a5a}
+.tags{color:#d1912a;font-weight:600}
+.team{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:18px 0}
+.team .card{text-align:center}.team i{display:grid;place-items:center;width:64px;height:64px;margin:0 auto 10px;border-radius:50%;background:linear-gradient(135deg,#f5a3b5,#9db4e8);color:#fff;font:700 26px Sora;font-style:normal}
+.team p{color:#8c6bc8;font-weight:600}
+.guides{display:flex;align-items:center;gap:18px;background:#fff;border-radius:20px;padding:16px 20px;flex-wrap:wrap}
+.gimgs{display:flex;gap:6px}.gimgs img{height:110px;width:auto}
+.guides p{flex:1 1 220px;margin:0}
+.howto{font-size:14px;color:#6b6a85;padding-left:18px;margin:6px 0 0}
+.end{text-align:center}.end .go{width:auto;padding:16px 34px;background:#e0798b;box-shadow:0 10px 30px rgba(224,121,139,.35)}
+@media(max-width:760px){.hero{grid-template-columns:minmax(0,1fr)}.hero-art{min-height:240px;order:-1}.stats,.cols,.rooms,.team{grid-template-columns:minmax(0,1fr)}.lnav b{display:none}}
+@media(prefers-reduced-motion:reduce){.hero-art img{animation:none}}
+
+</style>
+</head>
+<body>
+<div id="intro" class="landing">
+  <nav class="lnav"><b>The Merge Museum</b><span class="scroll"><button data-go="why">Why</button><button data-go="inside">Inside</button><button data-go="who">Who it's for</button><button data-go="about">About us</button></span></nav>
+  <header class="hero">
+    <div class="hero-txt">
+      <p class="kicker">An online exhibition · 線上展覽</p>
+      <h1>Meet in the Middle<span>中間見</span></h1>
+      <p class="lead">Two schools, three campuses, one university. Walk through a 3D museum built from your own survey answers, and find the middle where we all meet.</p>
+      <button class="go" id="enter" disabled>Building the museum…</button>
+      <p id="load">Best with sound on. Works on phones, tablets and computers.</p>
+      <ul id="howto" class="howto"><li>Walk with <b>W A S D</b> or the arrow keys, and drag to look around</li><li>Press <b>E</b> or click the orange button to interact</li></ul>
+    </div>
+    <div class="hero-art" aria-hidden="true"><div class="arch"></div><img src="char1.png" alt=""><img src="char2.png" alt=""><img src="char3.png" alt=""><img src="char4.png" alt=""></div>
+  </header>
+
+  <section class="band b-blush" id="why">
+    <h2>Why we made this museum</h2>
+    <p class="wide">On 1 August 2024, Tzu Chi University (TCU) and Tzu Chi University of Science and Technology (TCUST) merged into one Tzu Chi University. We share one name now, but on the ground we are not yet one community. So we asked students and staff how the merger feels, and turned their answers into an exhibition everyone can walk through.</p>
+    <div class="stats">
+      <div><b>38.5%</b><span>rate contact across majors only 3 out of 5</span></div>
+      <div><b>54.5%</b><span>of staff now commute between campuses more</span></div>
+      <div><b>7.7%</b><span>mainly spend time at Central, the campus in the middle</span></div>
+    </div>
+    <div class="cols">
+      <div class="card"><h3>Why online?</h3><p>We are spread over three campuses, and commuting is already tiring. A museum you can open on your phone is a place every campus can enter equally, any time.</p></div>
+      <div class="card"><h3>Our goal</h3><p>Turn the merger from an administrative fact into a shared experience, and grow a sense of "One TCU" across tracks and campuses.</p></div>
+      <div class="card"><h3>Honest, too</h3><p>We show the good and the hard parts, like crowding, commuting and "換湯不換藥" (new soup, same medicine), because you said them.</p></div>
+    </div>
+    <p class="note">From our Campus Culture Survey: 33 responses, mostly academic track and Jieren campus, so the findings are directional. We keep collecting.</p>
+  </section>
+
+  <section class="band b-blue" id="inside">
+    <h2>What's inside</h2>
+    <p class="wide">Six galleries, each 3 to 5 minutes. Collect a stamp in each for your Middle Passport.</p>
+    <ol class="rooms">
+      <li style="--c:#c3d6f5"><b>1</b><span>Tzu Chi University</span><small>Since 1994: medicine, research, humanities</small></li>
+      <li style="--c:#bce6d7"><b>2</b><span>Tzu Chi University of Science and Technology</span><small>Since 1989: nursing and applied skills</small></li>
+      <li style="--c:#ffe6a8"><b>3</b><span>Three campuses</span><small>Central, Jieren, Jianguo and the shuttle between</small></li>
+      <li style="--c:#e0d3f7"><b>4</b><span>The merger</span><small>1 August 2024: two roots, one name</small></li>
+      <li style="--c:#fbcddb"><b>5</b><span>What changed: your voices</span><small>Pros, cons, survey stories and Bus Seat 14</small></li>
+      <li style="--c:#ffd9ae"><b>6</b><span>Meet in the Middle</span><small>One word for campus life, and your challenge</small></li>
+    </ol>
+  </section>
+
+  <section class="band b-mint" id="who">
+    <h2>Who it's for</h2>
+    <div class="cols">
+      <div class="card"><h3>Students</h3><p>Undergraduate and graduate students on all three campuses, Jieren, Central and Jianguo, from both the academic and the vocational track, local and international.</p></div>
+      <div class="card"><h3>Faculty and staff</h3><p>Teachers and staff, many of whom now travel between campuses, as visitors, voices and sharers.</p></div>
+      <div class="card"><h3>Alumni and Hualien</h3><p>Graduates of both schools and the local community who hold the heritage of TCU and TCUST.</p></div>
+    </div>
+    <p class="wide sm">We especially made it for quiet commuters with headphones on, vocational-track students worried about their heritage, international students, and freshmen who never knew the schools before the merger. Everything is in English and 中文.</p>
+  </section>
+
+  <section class="band b-butter msg">
+    <p class="big">"Different roots led us here, and the merger gives us a middle to meet in."</p>
+    <p>Hands + heads · Jieren + Jianguo · local + international. None of us is "the other campus". We are one TCU.</p>
+    <p class="tags">#MeetInTheMiddleTCU · #OneUniversityMorePossibilities · #BusSeat14</p>
+  </section>
+
+  <section class="band b-lav" id="about">
+    <h2>About us · 關於我們</h2>
+    <p class="wide">We are the exhibitors: a team of students in Digital Media Planning at Tzu Chi University, Hualien. We designed the survey, built the museum and wrote every room.</p>
+    <div class="team">
+      <div class="card"><i>N</i><h3>Nabila Fitrie Naia Salsabila</h3><p>Exhibitor</p></div>
+      <div class="card"><i>S</i><h3>Safira Dwi Sufyaningsih</h3><p>Exhibitor</p></div>
+      <div class="card"><i>V</i><h3>黃詩惠 Valerie Austin</h3><p>Exhibitor</p></div>
+    </div>
+    <div class="guides"><div class="gimgs"><img src="char1.png" alt="Guide character with long braided hair"><img src="char2.png" alt="Guide character in white shirt and tie"><img src="char3.png" alt="Guide character in grey polo"><img src="char4.png" alt="Guide character with a red bow"></div><p>Our four characters walk the galleries as your fellow visitors. Say hi when you pass them.</p></div>
+  </section>
+
+  <footer class="band b-pink end">
+    <h2>Ready to meet in the middle?</h2>
+    <button class="go" id="enter2">Enter the museum</button>
+    <p class="note">One University, More Possibilities · Different Roots · Shared Values · A Stronger Future</p>
+    <details class="note credits"><summary>Photo and logo credits</summary><p>Photos are used under their free licences (CC BY, CC BY-SA, CC0 or public domain), from Wikimedia Commons and Flickr. Captions say which show Tzu Chi places and which are general pictures. Jing Si Hall, Hualien: <a href="https://commons.wikimedia.org/wiki/File:Taiwan_2009_HuaLien_City_JingSi_Hall_FRD_8410.jpg" target="_blank" rel="noopener">Fred Hsu</a>, CC BY-SA 3.0; Stamped passport pages: <a href="https://commons.wikimedia.org/wiki/File:Passport_pages_30-31.jpg" target="_blank" rel="noopener">Jon Rawlinson</a>, CC BY 2.0; Hualien Tzu Chi Hospital: <a href="https://commons.wikimedia.org/wiki/File:Hualien_Tzu_Chi_General_Hospital.JPG" target="_blank" rel="noopener">Cerevisae</a>, CC BY-SA 4.0; TCU library entrance: <a href="https://commons.wikimedia.org/wiki/File:The_library_of_Tzu_Chi_University.JPG" target="_blank" rel="noopener">Cerevisae</a>, CC BY-SA 4.0; TCU main entrance: <a href="https://commons.wikimedia.org/wiki/File:Sign_of_Buddhist_Tzu_Chi_University_at_the_main_entrance.JPG" target="_blank" rel="noopener">Cerevisae</a>, CC BY-SA 4.0; Lotus: <a href="https://commons.wikimedia.org/wiki/File:Junewei_20130628-1.JPG" target="_blank" rel="noopener">Junewei</a>, CC BY-SA 3.0; Tree roots: <a href="https://commons.wikimedia.org/wiki/File:2010_Baumwurzel.JPG" target="_blank" rel="noopener">Michael Hoelzl</a>, Public domain; Former TCUST main building, now Jianguo Campus: <a href="https://commons.wikimedia.org/wiki/File:TcustBuilding03.jpg" target="_blank" rel="noopener">Billy1125</a>, CC BY-SA 3.0; Stethoscope: <a href="https://commons.wikimedia.org/wiki/File:2023_Stetoskop.jpg" target="_blank" rel="noopener">Jacek Halicki</a>, CC BY-SA 4.0; Former TCUST campus from above: <a href="https://commons.wikimedia.org/wiki/File:TcustBuilding01.jpg" target="_blank" rel="noopener">Billy1125</a>, CC BY-SA 3.0; Central Campus main building: <a href="https://commons.wikimedia.org/wiki/File:The_Buddist_Tzu_Chi_University.JPG" target="_blank" rel="noopener">Cerevisae</a>, CC BY-SA 4.0; Jianguo Campus entrance in its TCUST days: <a href="https://commons.wikimedia.org/wiki/File:Tzu_Chi_University_of_Science_and_Technology_%28Taiwan%29.jpg" target="_blank" rel="noopener">Mk2010</a>, CC BY-SA 4.0; A Hualien city bus, not the campus shuttle: <a href="https://commons.wikimedia.org/wiki/File:20160829%E8%8A%B1%E8%93%AE%E5%AE%A2%E9%81%8B%E7%B8%BD%E7%AB%99%E5%A4%96%E7%9A%84%E8%8A%B1%E5%AE%A2931-FW.jpg" target="_blank" rel="noopener">Ckbubutp</a>, CC BY-SA 4.0; Share bikes at a university in Taiwan: <a href="https://commons.wikimedia.org/wiki/File:YouBike_2.0E_at_NTPU.jpg" target="_blank" rel="noopener">Hansen033</a>, CC BY 4.0; Handshake: <a href="https://commons.wikimedia.org/wiki/File:Business_agreement_handshake_at_coffee_shop.jpg" target="_blank" rel="noopener">rawpixel.com</a>, CC0; Puzzle pieces: <a href="https://commons.wikimedia.org/wiki/File:20171106Puzzle2.jpg" target="_blank" rel="noopener">AnRo0002</a>, CC0; Globe: <a href="https://commons.wikimedia.org/wiki/File:Alter_Globus_etwa_19xx_-_Gesamtansicht.jpg" target="_blank" rel="noopener">Markus Bärlocher</a>, CC BY 3.0; Alarm clock: <a href="https://commons.wikimedia.org/wiki/File:Alarm_clock_on_a_chair_%28Unsplash%29.jpg" target="_blank" rel="noopener">Szűcs László szucslaszlo</a>, CC0; Night market in Hualien: <a href="https://commons.wikimedia.org/wiki/File:Hualien_Dongdamen_Night_Market.jpg" target="_blank" rel="noopener">Rutger van der Maar</a>, CC BY 2.0; Headphones: <a href="https://commons.wikimedia.org/wiki/File:%3DHeadphone.JPG" target="_blank" rel="noopener">Gajarion27</a>, CC BY-SA 3.0; Candle: <a href="https://www.flickr.com/photos/50841708@N00/331143525" target="_blank" rel="noopener">firemedic58</a>, CC BY 2.0; Bamboo: <a href="https://www.flickr.com/photos/jirka_matousek/8414701562" target="_blank" rel="noopener">Jirka Matousek</a>, CC BY 2.0; Hydrangea: <a href="https://www.flickr.com/photos/mediasavvy/6935067184" target="_blank" rel="noopener">BeckyCortino</a>, CC BY 2.0; Old books: <a href="https://www.flickr.com/photos/antonymayfield/4353775999" target="_blank" rel="noopener">antony_mayfield</a>, CC BY 2.0; A crowd: <a href="https://www.flickr.com/photos/apreche/6916715072/" target="_blank" rel="noopener">Scott Rubin</a>, CC BY 2.0.</p><p>The TCU, TCUST and Tzu Chi University logos are trademarks of Tzu Chi University, shown only to identify the schools.</p></details>
+  </footer>
+</div>
+<canvas id="c" aria-label="3D museum view"></canvas>
+<div class="hud" id="room"><small id="roomStep">Welcome</small><b id="roomName">Entrance hall</b></div>
+<div class="hud" id="pass"><span>Passport</span><div id="stamps"></div><span id="gamesCt">Games 0/5</span><button class="hb" id="mapBtn">Map</button><button class="hb" id="mute" aria-pressed="false">Sound on</button></div>
+<div class="hud" id="toast"></div>
+<div class="hud" id="sub"></div>
+<div class="hud" id="prompt"><button id="act"><span id="actLabel">Interact</span><kbd>E</kbd></button></div>
+<div class="hud" id="help">WASD / arrows to walk · drag to look · E to interact</div>
+<div id="joy"><i></i></div>
+<div class="layer" id="modal" hidden><div class="card" id="modalBody"></div></div>
+
+<script src="three.min.js"></script>
+<script>
+function fail(err){const b=document.getElementById('enter');b.disabled=true;b.textContent="Couldn't start the 3D view";document.getElementById('load').textContent='This browser could not start the 3D museum ('+(err&&err.message||'unknown error')+'). Try Chrome, Safari or Edge with hardware acceleration on, then reload.';}
+async function main(){
+if(!window.THREE)throw new Error('3D library did not load');
+const $=id=>document.getElementById(id);
+const isTouch=matchMedia('(pointer:coarse)').matches;
+if(isTouch){document.body.classList.add('touch');$('howto').innerHTML='<li>Use the joystick (bottom left) to walk, and drag anywhere else to look</li><li>Tap the orange button to interact</li>';}
+const FONT='Sora, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif';
+try{await Promise.race([Promise.all([document.fonts.load('700 40px Sora'),document.fonts.load('400 40px Sora'),document.fonts.load('700 40px "Noto Sans TC"','慈濟大學中間見')]),new Promise(r=>setTimeout(r,3000))]);}catch(e){}
+
+/* ================= content ================= */
+const D=14,HW=7,H=4.6;
+const zc=i=>-(i*D+D/2);
+const ROOMS=[
+ {name:'Entrance hall',zh:'入口大廳',wall:0xf7cfc6,rug:'#f8d3cc',dot:'#e58c9a',
+  th:{bg:'#fffaf8',ink:'#3b3a5a',acc:'#e0798b',sub:'#7d7a95'},
+  back:[{big:'歡迎',t:'Welcome to the Merge Museum',b:'This museum is built from our Campus Culture Survey. Walk from two roots to one middle: the schools, the campuses, the merger, and how it feels now.'},
+        {big:'6',t:'Stamps to collect',b:'Follow the coloured dots. Each gallery takes 3 to 5 minutes and gives one stamp for your Middle Passport.'}]},
+ {name:'Tzu Chi University',zh:'慈濟大學 · since 1994',wall:0xb3c9f2,rug:'#c3d6f5',dot:'#6f8fd8',
+  th:{bg:'#f5f8ff',ink:'#2e3a5c',acc:'#5b7fc7',sub:'#7487ad'},
+  left:[{big:'1994',t:'Tzu Chi Medical College opens',b:'Founded in Hualien in April 1994 by the Tzu Chi Foundation, the charity begun by Dharma Master Cheng Yen, to educate medical professionals.'},
+        {big:'1998',t:'College of Medicine and Humanities',b:'Renamed Tzu Chi College of Medicine and Humanities, and begins accepting humanities and social science students.'},
+        {big:'2000',t:'Renamed Tzu Chi University',b:'In July 2000 it becomes Tzu Chi University: medicine, life sciences, humanities and social sciences on one campus family.'}],
+  right:[{big:'慈悲喜捨',t:'The motto',b:'Kindness, Compassion, Joy and Unselfish Giving.'},
+        {big:'大體老師',t:'Silent Mentors',b:'People who donate their bodies to medical education are honoured as teachers, and students thank their families. Respect for life comes before technique.'},
+        {big:'Heads',t:'The academic track',b:'Known for research, medicine, life sciences and humanities: the "heads" in Hands × Heads.'}],
+  back:[{t:'Roots · 根',b:'Room 1 of 2 roots. Next, the school that came first: TCUST, founded five years earlier in 1989.'}]},
+ {name:'Tzu Chi University of Science and Technology',zh:'慈濟科技大學 · since 1989',wall:0xa9e2cc,rug:'#bce6d7',dot:'#3fa38a',
+  th:{bg:'#f3fbf8',ink:'#24443c',acc:'#33997f',sub:'#6b958a'},
+  left:[{big:'1989',t:'Tzu Chi Nursing Junior College',b:'Founded on 17 September 1989 by Master Cheng Yen to answer the shortage of nurses in eastern Taiwan. 107 students started, and over 20,000 visitors came to the opening.'},
+        {big:'1999',t:'Tzu Chi Institute of Technology',b:'On 1 August 1999 the nursing college grows into an institute of technology.'},
+        {big:'2015',t:'University of Science and Technology',b:'Renamed on 4 November 2015, adding graduate programs in long-term care, healthcare management, information management and nursing.'}],
+  right:[{big:'1996',t:'Indigenous nursing class',b:'Free tuition, housing, meals and a monthly allowance for 75 students a year. Opened to children of new immigrants in 2019.'},
+        {big:'18,765',t:'students trained',b:'Educated between 1989 and the merger, 65% of them (12,198) in nursing.'},
+        {big:'Hands',t:'The vocational track',b:'Nursing, medical imaging, long-term care, IT and management: hands-on skills for real work.'}],
+  back:[{t:'Roots · 根',b:'Two roots, one spirit. Both schools were founded by Tzu Chi in Hualien. Next: the three campuses.'}]},
+ {name:'Three campuses',zh:'三個校區 · Hualien',wall:0xffe09a,rug:'#e8f4d6',dot:'#e0a33a',
+  th:{bg:'#fffdf6',ink:'#3d3a2a',acc:'#d1912a',sub:'#8a8370'},
+  left:[{big:'中央',t:'Central Campus',b:'701 Zhongyang Rd, Sec. 3. College of Medicine; College of Engineering and Technology. Only 7.7% of our respondents mainly spend time here, yet it is the middle.'},
+        {win:1}],
+  right:[{big:'介仁',t:'Jieren Campus',b:'67 Jieren St. College of Humanities, Communication and Social Sciences; College of Management and Smart Sustainability.'},
+        {big:'建國',t:'Jianguo Campus',b:'880 Jianguo Rd, Sec. 2. The former TCUST campus, now home to the College of Nursing and its five-year program.'}],
+  back:[{big:'Free',t:'Shuttle between campuses',b:'Free shuttle buses link all three campuses. 54.5% of staff in our survey commute between campuses more than before.'}]},
+ {name:'1 August 2024: the merger',zh:'合校 · One Tzu Chi University',wall:0xd2bff3,rug:'#f6f1ff',dot:'#8c6bc8',
+  th:{bg:'#fbf8ff',ink:'#352d4d',acc:'#8c6bc8',sub:'#857c9e'},
+  left:[{big:'Different Roots',t:'',b:'Research and medicine meet nursing and applied technology. Two tracks, two histories, one family.',bg:'#d9e6fb',ink:'#2e3a5c',acc:'#5b7fc7'}],
+  right:[{big:'Shared Values',t:'',b:'Both schools were founded by Tzu Chi in Hualien, on the same humanistic spirit of service.',bg:'#d4f1e6',ink:'#24443c',acc:'#33997f'}],
+  back:[{big:'2024.08.01',t:'Two schools become one Tzu Chi University',b:'TCUST merges into TCU. Three campuses, two tracks, one name.'},
+        {big:'A Stronger Future',t:'One University, More Possibilities',b:'Broader academic and career pathways for every student.'}]},
+ {name:'What changed: your voices',zh:'你們的聲音 · survey stories',wall:0xfcc9d8,rug:'#fbcddb',dot:'#e06c8c',
+  th:{bg:'#fffafc',ink:'#4a2e3a',acc:'#e0607a',sub:'#977d88'},
+  left:[{big:'✓',t:'Complementary strengths',b:'Combines vocational skills with academic research.',acc:'#33997f'},
+        {big:'✓',t:'Resource optimisation',b:'Shared libraries and unified facilities.',acc:'#33997f'},
+        {big:'✓',t:'Broader networking',b:'More cross-campus events, international initiatives and interdisciplinary work.',acc:'#33997f'}],
+  right:[{big:'✕',t:'Logistical & transit friction',b:'More travel time between campuses.'},
+        {big:'✕',t:'Identity & cultural divide',b:'Anxiety over diluted vocational heritage and different cultures.'},
+        {big:'✕',t:'Operational strain',b:'Policy changes, restructuring and campus crowding. Some call it 換湯不換藥: new soup, same medicine.'}],
+  back:[{big:'38.5%',t:'rate cross-major contact 3 out of 5',b:'Contact across majors is only moderate so far.'},
+        {big:'61.5%',t:'visit another campus now and then',b:'Middling, not often. The gap is real but small.'}]},
+ {name:'Meet in the Middle',zh:'中間見 · the last room',wall:0xffcf9e,rug:'#ffd9ae',dot:'#e0a33a',
+  th:{bg:'#fffcf7',ink:'#4a3a22',acc:'#d1912a',sub:'#8f8068'},
+  left:[{big:'Shared',t:'The best memories',b:'International events, lunch at the same table, Dongdamen night market, boxing mitts at a cross-cultural event.'}],
+  right:[{big:'Hello on',t:'Your challenge',b:'Headphones off. Hello on. Earn the next stamps with someone from another campus or major.'}],
+  back:[{words:1}]}
+];
+
+/* a picture for every story panel: [left, right, back] per room */
+[[[],[],['museum','passport']],
+ [['hospital','books','gradcap'],['lotus','candle','microscope'],['roots']],
+ [['nursecap','gear','gradcap'],['mountain','people','stethoscope'],['trees']],
+ [['hospital',null],['books','nursecap'],['bus']],
+ [['trees'],['heart'],['handshake','sunrise']],
+ [['puzzle','books','globe'],['clock','split','crowd'],['chart','bus']],
+ [['lanterns'],['headphones'],[]]].forEach((sides,i)=>['left','right','back'].forEach((k,j)=>(ROOMS[i][k]||[]).forEach((p,n)=>{const v=sides[j][n];if(v&&!p.win&&!p.words)p.pic=v;})));
+
+/* real photos with free licences (Wikimedia Commons, Flickr); each shows its caption and credit */
+[[0,'back',0,'museum'],[0,'back',1,'passport'],
+ [1,'left',0,'hospital'],[1,'left',1,'library_door'],[1,'left',2,'tcu_sign'],[1,'right',0,'lotus'],[1,'right',1,'candle'],[1,'back',0,'roots'],
+ [2,'left',1,'tcust_building'],[2,'right',2,'stethoscope'],[2,'back',0,'tcust_aerial'],
+ [3,'left',0,'campus_central'],[3,'right',1,'campus_jianguo_before'],[3,'back',0,'bus'],
+ [4,'left',0,'bamboo'],[4,'right',0,'flowers'],[4,'back',0,'handshake'],
+ [5,'left',0,'puzzle'],[5,'left',1,'books'],[5,'left',2,'globe'],[5,'right',0,'clock'],[5,'right',2,'crowd'],[5,'back',1,'bike'],
+ [6,'left',0,'night_market'],[6,'right',0,'headphones']].forEach(([i,k,n,ph])=>{const p=ROOMS[i][k][n];p.photo=ph;if(!p.pic)p.pic='books';});
+
+/* ================= passport ================= */
+let stamps=[];
+try{stamps=JSON.parse(localStorage.getItem('mm-passport2')||'[]')}catch(e){}
+const drawStamps=()=>{$('stamps').innerHTML=[1,2,3,4,5,6].map(n=>`<i class="${stamps.includes(n)?'on':''}" title="${ROOMS[n].name}">${stamps.includes(n)?'✓':n}</i>`).join('')};
+drawStamps();
+let toastT;
+function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>e.style.display='none',2600);}
+function addStamp(n){if(stamps.includes(n))return;stamps.push(n);try{localStorage.setItem('mm-passport2',JSON.stringify(stamps))}catch(e){}drawStamps();chime();toast(`Stamp ${n} of 6 · ${ROOMS[n].name}`);}
+
+/* ================= renderer ================= */
+const canvas=$('c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,isTouch?1.5:1.75));
+renderer.outputEncoding=THREE.sRGBEncoding;
+renderer.toneMapping=THREE.LinearToneMapping;renderer.toneMappingExposure=.82;
+const SHADOWS=!isTouch;
+renderer.shadowMap.enabled=SHADOWS;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0xd6e9fb);
+const cam=new THREE.PerspectiveCamera(70,1,.05,120);
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);cam.aspect=w/h;cam.fov=w<h?80:68;cam.updateProjectionMatrix();}
+addEventListener('resize',resize);resize();
+
+scene.add(new THREE.HemisphereLight(0xfff6e8,0xc9b8c8,.7));
+const sun=new THREE.DirectionalLight(0xfff1d6,.85);
+sun.castShadow=SHADOWS;sun.shadow.mapSize.set(2048,2048);
+Object.assign(sun.shadow.camera,{left:-14,right:14,top:14,bottom:-14,near:1,far:45});sun.shadow.bias=-.0008;
+scene.add(sun,sun.target);
+const roomLight=new THREE.PointLight(0xffe2b0,.55,22);scene.add(roomLight);
+
+function ctex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());return t;}
+const M=o=>new THREE.MeshStandardMaterial(Object.assign({roughness:.85,metalness:0},o));
+const B=o=>new THREE.MeshBasicMaterial(Object.assign({toneMapped:false},o));
+function wrap(g,text,x,y,maxW,lh){const words=/[㐀-鿿]/.test(text)&&!/ /.test(text)?[...text]:text.split(' ');let line='';for(const w of words){const sep=/[㐀-鿿]/.test(w)&&words.length===text.length?'':' ';const test=line?line+sep+w:w;if(g.measureText(test).width>maxW&&line){g.fillText(line,x,y);y+=lh;line=w;}else line=test;}if(line){g.fillText(line,x,y);y+=lh;}return y;}
+
+const cols=[];
+function box(x1,x2,y1,y2,z1,z2,mat,solid=true,shadow=true){
+  const m=new THREE.Mesh(new THREE.BoxGeometry(x2-x1,y2-y1,Math.abs(z2-z1)),mat);
+  m.position.set((x1+x2)/2,(y1+y2)/2,(z1+z2)/2);m.castShadow=shadow&&SHADOWS;m.receiveShadow=SHADOWS;scene.add(m);
+  if(solid)cols.push({x1,x2,z1:Math.min(z1,z2),z2:Math.max(z1,z2)});return m;}
+function plane(w,h,mat,x,y,z,ry=0,rx=0){const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),mat);m.position.set(x,y,z);m.rotation.set(rx,ry,0);scene.add(m);return m;}
+const inter=[];
+
+/* ================= textures ================= */
+const wood=ctex(512,512,(g,w,h)=>{const cs=['#ecd9c4','#e6d0b8','#f1e1cf','#e9d4bd'];for(let r=0;r<8;r++){for(let k=0;k<3;k++){const x0=((r*97+k*170)%512);g.fillStyle=cs[(r+k)%4];g.fillRect(0,r*64,w,64);}g.fillStyle='rgba(80,50,20,.25)';g.fillRect(0,r*64,w,2);const cut=(r*137)%512;g.fillRect(cut,r*64,2,64);for(let i=0;i<14;i++){g.fillStyle=`rgba(90,60,30,${.04+Math.random()*.05})`;g.fillRect(0,r*64+4+Math.random()*56,w,1+Math.random()*2);}}});
+wood.wrapS=wood.wrapT=THREE.RepeatWrapping;wood.repeat.set(4,28);
+const hualien=ctex(1024,640,(g,w,h)=>{const s=g.createLinearGradient(0,0,0,h);s.addColorStop(0,'#5fb0ea');s.addColorStop(.6,'#cfe9fa');s.addColorStop(1,'#fdf3df');g.fillStyle=s;g.fillRect(0,0,w,h);
+  g.fillStyle='rgba(255,255,255,.85)';for(const [x,y,r] of [[160,110,40],[210,100,55],[260,115,38],[700,80,34],[745,70,48],[790,85,32]]){g.beginPath();g.arc(x,y,r,0,7);g.fill();}
+  const ridge=(c,base,amp,f,sd)=>{g.fillStyle=c;g.beginPath();g.moveTo(0,h);for(let x=0;x<=w;x+=6)g.lineTo(x,base-amp*(Math.sin(x*f+sd)*.55+Math.sin(x*f*2.3+sd*1.7)*.3+Math.sin(x*f*5.1+sd)*.15));g.lineTo(w,h);g.fill();};
+  ridge('#8aa7c4',330,140,.006,1.2);ridge('#5e8d78',410,90,.011,2.4);ridge('#3f7a55',470,50,.02,.4);
+  g.fillStyle='#2f8fb8';g.fillRect(0,500,w,40);g.fillStyle='rgba(255,255,255,.5)';for(let x=0;x<w;x+=40)g.fillRect(x,515+(x%80?4:0),22,2);
+  g.fillStyle='#e9d9b6';g.fillRect(0,540,w,100);});
+const glowTex=ctex(128,128,(g)=>{const r=g.createRadialGradient(64,64,0,64,64,64);r.addColorStop(0,'rgba(255,255,255,1)');r.addColorStop(.35,'rgba(255,240,200,.5)');r.addColorStop(1,'rgba(255,240,200,0)');g.fillStyle=r;g.fillRect(0,0,128,128);});
+const shaftTex=ctex(64,256,(g,w,h)=>{const l=g.createLinearGradient(0,0,0,h);l.addColorStop(0,'rgba(255,248,220,.9)');l.addColorStop(1,'rgba(255,248,220,0)');g.fillStyle=l;g.fillRect(0,0,w,h);const s=g.createLinearGradient(0,0,w,0);s.addColorStop(0,'rgba(0,0,0,1)');s.addColorStop(.5,'rgba(0,0,0,0)');s.addColorStop(1,'rgba(0,0,0,1)');g.globalCompositeOperation='destination-out';g.fillStyle=s;g.fillRect(0,0,w,h);});
+
+/* ================= story pictures: flat illustrations drawn for each panel ================= */
+function rr(g,x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();}
+const C=(g,c)=>{g.fillStyle=c;};
+const circ=(g,x,y,r,c)=>{g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill();};
+const poly=(g,pts,c)=>{g.fillStyle=c;g.beginPath();pts.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.closePath();g.fill();};
+/* each drawer works in a 400 x 240 box */
+const PICS={
+ museum(g,a){poly(g,[[90,95],[200,40],[310,95]],a);C(g,'#fff');g.fillRect(100,98,200,12);for(let i=0;i<5;i++){C(g,'#fff');g.fillRect(112+i*38,115,18,80);}C(g,a);g.fillRect(90,195,220,16);circ(g,200,72,10,'#fff');},
+ passport(g,a){C(g,a);rr(g,140,40,120,165,12);g.fill();circ(g,200,110,32,'#fff');circ(g,200,110,22,a);C(g,'#fff');g.fillRect(160,160,80,8);g.fillRect(170,176,60,8);circ(g,290,170,26,'#ffd58a');C(g,'#fff');g.font='700 22px sans-serif';g.textAlign='center';g.fillText('✓',290,178);},
+ hospital(g,a){C(g,'#fff');g.fillRect(110,80,180,130);C(g,a);g.fillRect(110,70,180,14);for(let r=0;r<2;r++)for(let c=0;c<4;c++){C(g,'#cfe0fb');g.fillRect(124+c*42,100+r*40,26,22);}C(g,a);g.fillRect(182,170,36,40);circ(g,200,58,26,'#ff8a9a');C(g,'#fff');g.fillRect(194,40,12,36);g.fillRect(182,52,36,12);},
+ books(g,a){const cs=[a,'#f5a3b5','#8fd6c0','#ffd58a'];cs.forEach((c,i)=>{C(g,c);g.fillRect(120+i*44,70+(i%2)*14,36,140-(i%2)*14);C(g,'#fff');g.fillRect(126+i*44,96,24,6);});C(g,'#c4a8ec');g.save();g.translate(305,120);g.rotate(.25);g.fillRect(-18,-50,36,100);g.restore();},
+ gradcap(g,a){poly(g,[[200,50],[320,100],[200,150],[80,100]],a);C(g,a);g.fillRect(150,120,100,50);circ(g,200,165,50,a);C(g,'#ffd58a');g.fillRect(300,100,5,70);circ(g,302,175,10,'#ffd58a');},
+ lotus(g,a){const p=(rot,c)=>{g.save();g.translate(200,180);g.rotate(rot);g.fillStyle=c;g.beginPath();g.moveTo(0,0);g.quadraticCurveTo(-34,-70,0,-120);g.quadraticCurveTo(34,-70,0,0);g.fill();g.restore();};
+  [-1.1,1.1].forEach(r=>p(r,'#f8c3cf'));[-.55,.55].forEach(r=>p(r,'#f5a3b5'));p(0,'#ef8aa0');C(g,'#8fd6c0');g.beginPath();g.ellipse(200,190,120,18,0,0,7);g.fill();},
+ candle(g,a){circ(g,200,72,26,'rgba(255,213,138,.6)');poly(g,[[200,45],[214,78],[200,92],[186,78]],'#ffb347');C(g,'#fff');rr(g,178,95,44,110,8);g.fill();C(g,a);g.fillRect(150,200,100,12);[[120,150],[280,150]].forEach(([x,y])=>{for(let k=0;k<6;k++){const t=k/6*Math.PI*2;circ(g,x+Math.cos(t)*16,y+Math.sin(t)*16,11,'#fff');}circ(g,x,y,10,'#ffd58a');});},
+ microscope(g,a){C(g,a);g.save();g.translate(205,110);g.rotate(-.5);rr(g,-14,-70,28,110,8);g.fill();g.restore();C(g,a);g.fillRect(150,195,130,16);g.fillRect(230,120,16,80);g.fillRect(170,150,90,10);circ(g,250,90,20,'#c4a8ec');},
+ nursecap(g,a){poly(g,[[120,150],[140,80],[260,80],[280,150]],'#fff');C(g,a);g.fillRect(120,145,160,14);circ(g,200,112,24,'#ff8a9a');C(g,'#fff');g.fillRect(194,94,12,36);g.fillRect(182,106,36,12);},
+ gear(g,a){g.save();g.translate(170,125);for(let k=0;k<8;k++){g.rotate(Math.PI/4);C(g,a);g.fillRect(-12,-70,24,24);}circ(g,0,0,52,a);circ(g,0,0,20,'#fff');g.restore();g.save();g.translate(265,90);for(let k=0;k<6;k++){g.rotate(Math.PI/3);C(g,'#ffd58a');g.fillRect(-8,-42,16,16);}circ(g,0,0,30,'#ffd58a');circ(g,0,0,11,'#fff');g.restore();},
+ mountain(g,a){poly(g,[[60,210],[160,70],[260,210]],'#8fd6c0');poly(g,[[160,210],[260,95],[350,210]],a);poly(g,[[160,70],[182,100],[140,100]],'#fff');C(g,'#fff');g.fillRect(240,165,60,45);poly(g,[[232,168],[270,138],[308,168]],'#f5a3b5');circ(g,330,60,22,'#ffd58a');},
+ people(g,a){[[140,'#f5a3b5'],[200,a],[260,'#8fd6c0']].forEach(([x,c],i)=>{const s=i===1?1.15:1;circ(g,x,100-(s-1)*40,26*s,c);C(g,c);rr(g,x-36*s,135-(s-1)*20,72*s,80,30);g.fill();});},
+ stethoscope(g,a){g.strokeStyle=a;g.lineWidth=12;g.lineCap='round';g.beginPath();g.moveTo(160,50);g.quadraticCurveTo(150,150,200,150);g.quadraticCurveTo(250,150,240,50);g.stroke();g.beginPath();g.moveTo(200,150);g.quadraticCurveTo(205,200,260,190);g.stroke();circ(g,275,185,22,'#ffd58a');circ(g,275,185,10,'#fff');circ(g,160,48,9,a);circ(g,240,48,9,a);},
+ building(g,a){C(g,'#fff');g.fillRect(110,90,180,120);poly(g,[[100,94],[200,45],[300,94]],a);for(let r=0;r<2;r++)for(let c=0;c<5;c++){C(g,a);g.globalAlpha=.35;g.fillRect(122+c*33,108+r*36,20,24);g.globalAlpha=1;}C(g,a);g.fillRect(185,175,30,35);circ(g,330,190,24,'#8fd6c0');circ(g,72,195,20,'#8fd6c0');},
+ bus(g,a){C(g,a);rr(g,80,70,240,115,22);g.fill();C(g,'#fff');for(let i=0;i<4;i++){rr(g,98+i*52,88,42,40,6);g.fill();}g.fillRect(80,145,240,8);circ(g,130,190,22,'#3b3a5a');circ(g,270,190,22,'#3b3a5a');circ(g,130,190,9,'#fff');circ(g,270,190,9,'#fff');circ(g,312,160,7,'#ffd58a');},
+ trees(g,a){C(g,'#b08a6a');g.fillRect(132,130,14,75);g.fillRect(254,130,14,75);circ(g,139,110,48,'#8fd6c0');circ(g,261,110,48,a);g.strokeStyle='#b08a6a';g.lineWidth=7;g.beginPath();g.moveTo(139,205);g.quadraticCurveTo(200,240,261,205);g.stroke();circ(g,200,212,12,'#f5a3b5');},
+ heart(g,a){g.save();g.translate(200,120);g.fillStyle=a;g.beginPath();g.moveTo(0,70);g.bezierCurveTo(-110,0,-60,-90,0,-35);g.bezierCurveTo(60,-90,110,0,0,70);g.fill();g.restore();circ(g,120,80,10,'#ffd58a');circ(g,290,70,8,'#f5a3b5');circ(g,300,170,12,'#8fd6c0');},
+ handshake(g,a){C(g,'#f5a3b5');g.save();g.translate(200,125);g.rotate(-.35);rr(g,-120,-24,130,48,24);g.fill();g.restore();C(g,a);g.save();g.translate(200,125);g.rotate(.35);rr(g,-10,-24,130,48,24);g.fill();g.restore();circ(g,200,125,34,'#ffd58a');C(g,'#fff');g.font='700 30px sans-serif';g.textAlign='center';g.fillText('1',200,136);},
+ sunrise(g,a){C(g,'#ffd58a');g.beginPath();g.arc(200,190,80,Math.PI,0);g.fill();g.strokeStyle='#ffd58a';g.lineWidth=8;g.lineCap='round';for(let k=0;k<7;k++){const t=Math.PI+k/6*Math.PI;g.beginPath();g.moveTo(200+Math.cos(t)*96,190+Math.sin(t)*96);g.lineTo(200+Math.cos(t)*124,190+Math.sin(t)*124);g.stroke();}C(g,a);g.fillRect(60,190,280,20);},
+ puzzle(g,a){C(g,a);g.fillRect(110,70,90,90);circ(g,200,115,18,a);C(g,'#8fd6c0');g.fillRect(218,70,90,90);circ(g,218,115,18,'#ffffff00');C(g,'#f5a3b5');g.fillRect(110,170,198,40);},
+ globe(g,a){circ(g,200,120,80,a);g.strokeStyle='#fff';g.lineWidth=5;g.beginPath();g.ellipse(200,120,34,80,0,0,7);g.stroke();g.beginPath();g.moveTo(120,120);g.lineTo(280,120);g.stroke();g.beginPath();g.ellipse(200,120,80,30,0,Math.PI,0,false);g.stroke();circ(g,300,60,12,'#ffd58a');},
+ clock(g,a){circ(g,200,120,84,a);circ(g,200,120,68,'#fff');g.strokeStyle=a;g.lineWidth=9;g.lineCap='round';g.beginPath();g.moveTo(200,120);g.lineTo(200,72);g.moveTo(200,120);g.lineTo(236,138);g.stroke();circ(g,200,120,8,a);},
+ split(g,a){circ(g,160,120,60,'#8fd6c0');circ(g,240,120,60,a);g.strokeStyle='#fff';g.lineWidth=6;g.setLineDash([12,10]);g.beginPath();g.moveTo(200,50);g.lineTo(200,190);g.stroke();g.setLineDash([]);},
+ crowd(g,a){const cs=['#f5a3b5',a,'#8fd6c0','#ffd58a','#c4a8ec'];for(let r=0;r<2;r++)for(let i=0;i<5;i++){const x=110+i*45+r*22,y=95+r*55;circ(g,x,y,16,cs[(i+r)%5]);C(g,cs[(i+r)%5]);rr(g,x-20,y+18,40,40,14);g.fill();}},
+ chart(g,a){[[120,60,'#c4a8ec'],[175,95,a],[230,130,'#8fd6c0'],[285,80,'#ffd58a']].forEach(([x,h,c])=>{C(g,c);rr(g,x-20,200-h,40,h,6);g.fill();});C(g,'#3b3a5a');g.globalAlpha=.3;g.fillRect(80,200,250,4);g.globalAlpha=1;},
+ lanterns(g,a){g.strokeStyle='#3b3a5a';g.globalAlpha=.4;g.lineWidth=3;g.beginPath();g.moveTo(60,50);g.quadraticCurveTo(200,95,340,50);g.stroke();g.globalAlpha=1;[[110,68,'#ff8a9a'],[200,80,'#ffd58a'],[290,68,a]].forEach(([x,y,c])=>{C(g,c);g.beginPath();g.ellipse(x,y+48,30,40,0,0,7);g.fill();C(g,'#e0a33a');g.fillRect(x-14,y+4,28,8);g.fillRect(x-14,y+86,28,8);});},
+ headphones(g,a){g.strokeStyle=a;g.lineWidth=14;g.beginPath();g.arc(200,130,70,Math.PI,0);g.stroke();C(g,a);rr(g,115,120,34,60,12);g.fill();rr(g,251,120,34,60,12);g.fill();g.strokeStyle='#ff8a9a';g.lineWidth=10;g.lineCap='round';g.beginPath();g.moveTo(110,60);g.lineTo(290,200);g.stroke();C(g,'#3b3a5a');g.font='700 30px sans-serif';g.textAlign='center';g.fillText('Hello!',320,90);},
+ roots(g,a){C(g,'#8fd6c0');circ(g,200,80,56,'#8fd6c0');C(g,'#b08a6a');g.fillRect(193,110,14,60);g.strokeStyle='#b08a6a';g.lineWidth=8;g.lineCap='round';[[-70,'#5b7fc7'],[70,'#33997f']].forEach(([dx,c])=>{g.strokeStyle=c;g.beginPath();g.moveTo(200,170);g.quadraticCurveTo(200+dx*.4,200,200+dx,215);g.stroke();});},
+ pin(g,a){g.fillStyle=a;g.beginPath();g.arc(200,95,50,Math.PI*.85,Math.PI*.15);g.lineTo(200,205);g.closePath();g.fill();circ(g,200,95,20,'#fff');C(g,'#3b3a5a');g.globalAlpha=.15;g.beginPath();g.ellipse(200,210,46,10,0,0,7);g.fill();g.globalAlpha=1;}
+};
+function drawPic(g,name,x,y,w,h,acc){const f=PICS[name];if(!f)return;
+  g.save();rr(g,x,y,w,h,26);g.clip();const gr=g.createLinearGradient(x,y,x+w,y+h);gr.addColorStop(0,acc+'2a');gr.addColorStop(1,acc+'12');g.fillStyle=gr;g.fillRect(x,y,w,h);
+  g.globalAlpha=.25;circ(g,x+60,y+h-30,50,'#fff');circ(g,x+w-70,y+40,40,'#fff');g.globalAlpha=1;
+  const s=Math.min(w/400,h/240)*1.12;g.translate(x+w/2-200*s,y+h/2-120*s);g.scale(s,s);f(g,acc);g.restore();}
+
+const PIC_H=1.1;
+const PHOTO_SRC=new Proxy({},{get:(o,k)=>o[k]||'photos/'+String(k)+'.jpg'});
+const PHOTO_CREDIT={"museum": ["Jing Si Hall, Hualien", "Fred Hsu", "CC BY-SA 3.0"], "passport": ["Stamped passport pages", "Jon Rawlinson", "CC BY 2.0"], "hospital": ["Hualien Tzu Chi Hospital", "Cerevisae", "CC BY-SA 4.0"], "library_door": ["TCU library entrance", "Cerevisae", "CC BY-SA 4.0"], "tcu_sign": ["TCU main entrance", "Cerevisae", "CC BY-SA 4.0"], "lotus": ["Lotus", "Junewei", "CC BY-SA 3.0"], "roots": ["Tree roots", "Michael Hoelzl", "Public domain"], "tcust_building": ["Former TCUST main building, now Jianguo Campus", "Billy1125", "CC BY-SA 3.0"], "stethoscope": ["Stethoscope", "Jacek Halicki", "CC BY-SA 4.0"], "tcust_aerial": ["Former TCUST campus from above", "Billy1125", "CC BY-SA 3.0"], "campus_central": ["Central Campus main building", "Cerevisae", "CC BY-SA 4.0"], "campus_jianguo_before": ["Jianguo Campus entrance in its TCUST days", "Mk2010", "CC BY-SA 4.0"], "bus": ["A Hualien city bus, not the campus shuttle", "Ckbubutp", "CC BY-SA 4.0"], "bike": ["Share bikes at a university in Taiwan", "Hansen033", "CC BY 4.0"], "handshake": ["Handshake", "rawpixel.com", "CC0"], "puzzle": ["Puzzle pieces", "AnRo0002", "CC0"], "globe": ["Globe", "Markus Bärlocher", "CC BY 3.0"], "clock": ["Alarm clock", "Szűcs László szucslaszlo", "CC0"], "night_market": ["Night market in Hualien", "Rutger van der Maar", "CC BY 2.0"], "headphones": ["Headphones", "Gajarion27", "CC BY-SA 3.0"], "candle": ["Candle", "firemedic58", "CC BY 2.0"], "bamboo": ["Bamboo", "Jirka Matousek", "CC BY 2.0"], "flowers": ["Hydrangea", "BeckyCortino", "CC BY 2.0"], "books": ["Old books", "antony_mayfield", "CC BY 2.0"], "crowd": ["A crowd", "Scott Rubin", "CC BY 2.0"]};
+function drawPhoto(g,im,x,y,w,h,credit){g.save();rr(g,x,y,w,h,26);g.clip();const r=Math.max(w/im.width,h/im.height),iw=im.width*r,ih=im.height*r;g.drawImage(im,x+(w-iw)/2,y+(h-ih)/2,iw,ih);
+  g.font='500 21px sans-serif';const c=credit||['','',''],t=(c[0]?c[0]+'  ·  ':'')+'Photo: '+c[1]+', '+c[2];let tw=g.measureText(t).width;if(tw>w-30){g.font='500 17px sans-serif';tw=g.measureText(t).width;}g.fillStyle='rgba(0,0,0,.45)';g.fillRect(x+w-tw-24,y+h-32,tw+24,32);g.fillStyle='#fff';g.textAlign='left';g.fillText(t,x+w-tw-12,y+h-10);g.restore();}
+function panelTex(p,th,W,Hh){
+  const k=isTouch?.625:1,cw=Math.round(1024*k),ch=Math.round(1024*Hh/W*k);
+  const t=ctex(cw,ch,p._draw=(g)=>{g.setTransform(1,0,0,1,0,0);g.scale(k,k);const w=1024,h=1024*Hh/W;const bg=p.bg||th.bg,ink=p.ink||th.ink,acc=p.acc||th.acc;
+    g.fillStyle=bg;g.fillRect(0,0,w,h);
+    g.strokeStyle=acc;g.globalAlpha=.35;g.lineWidth=4;g.strokeRect(22,22,w-44,h-44);g.globalAlpha=1;
+    let y=70;const x=68,mw=w-136;
+    if(p.pic||p.photo){const band=PIC_H/W*1024;if(p._img)drawPhoto(g,p._img,44,44,w-88,band-24,PHOTO_CREDIT[p.photo]);else drawPic(g,p.pic,44,44,w-88,band-24,acc);y+=band-20;}
+    if(p.big){const n=p.big.length;const fs=n<=5?150:n<=8?110:84;g.font=`700 ${fs}px ${FONT}`;g.fillStyle=acc;g.textBaseline='top';g.fillText(p.big,x,y);y+=fs+26;}
+    g.textBaseline='alphabetic';
+    if(p.t){g.font=`700 52px ${FONT}`;g.fillStyle=ink;y=wrap(g,p.t,x,y+44,mw,62)+6;}
+    if(p.b){g.font=`400 37px ${FONT}`;g.fillStyle=ink;g.globalAlpha=.88;y=wrap(g,p.b,x,y+30,mw,52);g.globalAlpha=1;}
+  });
+  if(p.photo&&!p._img){const im=new Image();im.onload=()=>{p._img=im;const g=t.image.getContext('2d');g.clearRect(0,0,t.image.width,t.image.height);p._draw(g);t.needsUpdate=true;};im.onerror=()=>{};im.src=PHOTO_SRC[p.photo];}
+  return t;}
+function panel(p,th,x,y,z,ry,W=3.4,Hh=2.5){
+  if(p.pic){Hh+=PIC_H;y+=PIC_H*.36;}
+  box(x-(ry?.03:W/2+.07),x+(ry?.03:W/2+.07),y-Hh/2-.07,y+Hh/2+.07,z-(ry?W/2+.07:.03),z+(ry?W/2+.07:.03),M({color:0x2a3446,roughness:.5}),false,false);
+  const m=plane(W,Hh,B({map:panelTex(p,th,W,Hh)}),x,y,z,ry);
+  if(ry===Math.PI/2)m.position.x+=.045;else if(ry===-Math.PI/2)m.position.x-=.045;else m.position.z+=.045;
+  return m;}
+function windowView(x,y,z,ry,W=3.4,Hh=2.4){const fr=M({color:0xffffff,roughness:.4});
+  const v=plane(W,Hh,B({map:hualien}),x,y,z,ry);v.position.x+=ry>0?.02:-.02;
+  const o=ry>0?.06:-.06;for(const t of[-1,1]){box(x+o-.04,x+o+.04,y-Hh/2,y+Hh/2,z+t*W/2-.06,z+t*W/2+.06,fr,false,false);box(x+o-.04,x+o+.04,y+t*Hh/2-.06,y+t*Hh/2+.06,z-W/2,z+W/2,fr,false,false);}
+  box(x+o-.03,x+o+.03,y-Hh/2,y+Hh/2,z-.03,z+.03,fr,false,false);}
+
+/* ================= building ================= */
+const LEN=ROOMS.length*D;
+const floor=plane(HW*2,LEN,M({map:wood,roughness:.55}),0,0,-LEN/2,0,-Math.PI/2);floor.receiveShadow=SHADOWS;
+const trim=M({color:0x9db4e8,roughness:.5}),white=M({color:0xfffbf6}),pot=M({color:0xc8734a}),leafM=[0x3f8f4e,0x5aa95c,0x2f7a43].map(c=>M({color:c,flatShading:true,roughness:.7}));
+box(-HW,HW,0,H,0,.25,white);
+box(-HW,HW,0,H,-LEN-.25,-LEN,white);
+const dotPts=[];
+ROOMS.forEach((r,i)=>{
+  const z0=-i*D,z1=-(i+1)*D,c=zc(i),wm=M({color:r.wall,roughness:.9,emissive:r.wall,emissiveIntensity:.22});
+  box(-HW-.25,-HW,0,H,z1,z0,wm);box(HW,HW+.25,0,H,z1,z0,wm);
+  box(-HW,-HW+.06,0,.18,z1,z0,trim,false,false);box(HW-.06,HW,0,.18,z1,z0,trim,false,false);
+  const ceil=plane(HW*2,D,M({color:0xffffff}),0,H,c,0,Math.PI/2);
+  plane(4,D-3,B({color:0xfffbea}),0,H-.01,c,0,Math.PI/2);
+  for(const [sx,sz] of [[-1.2,c+3],[1.1,c-2.5]]){for(const ry of[.3,-1.1]){const s=plane(2.2,H,new THREE.MeshBasicMaterial({map:shaftTex,transparent:true,opacity:.16,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide}),sx,H/2,sz,ry);s.renderOrder=2;}}
+  const rug=plane(i===3?7:5.2,i===3?7:5.2,M({color:new THREE.Color(r.rug),roughness:1,emissive:new THREE.Color(r.rug),emissiveIntensity:.3}),0,.006,c,0,-Math.PI/2);rug.receiveShadow=SHADOWS;
+  if(i<ROOMS.length-1){
+    box(-HW,-1.6,0,H,z1-.15,z1+.15,white);box(1.6,HW,0,H,z1-.15,z1+.15,white);box(-1.6,1.6,3.2,H,z1-.15,z1+.15,white,false);
+    for(const s of[-1,1])box(s*1.6-.09,s*1.6+.09,0,3.3,z1-.2,z1+.2,trim,false,false);box(-1.69,1.69,3.2,3.32,z1-.2,z1+.2,trim,false,false);
+    const nx=ROOMS[i+1];
+    const sign=ctex(1024,200,(g,w,h)=>{g.fillStyle='#7f9be0';g.fillRect(0,0,w,h);g.fillStyle='#fff';g.textAlign='center';g.font=`600 40px ${FONT}`;g.globalAlpha=.8;g.fillText(i===0?'Begin · Room 1':'Next · Room '+(i+1),w/2,62);g.globalAlpha=1;g.font=`700 ${nx.name.length>32?46:58}px ${FONT}`;g.fillText(nx.name,w/2,140);});
+    plane(3.3,.64,B({map:sign}),0,3.82,z1+.17);
+  }
+  const th=r.th,pz=[c+4.2,c,c-4.2];
+  (r.left||[]).forEach((p,k)=>{const z=r.left.length===1?c:r.left.length===2?[c+2.4,c-2.4][k]:pz[k];p.win?windowView(-HW+.02,2.2,z,Math.PI/2):panel(p,th,-HW+.02,2.15,z,Math.PI/2);});
+  (r.right||[]).forEach((p,k)=>{const z=r.right.length===1?c:r.right.length===2?[c+2.4,c-2.4][k]:pz[k];panel(p,th,HW-.02,2.15,z,-Math.PI/2);});
+  if(i<ROOMS.length-1&&r.back){const xs=r.back.length===1?[-4.35]:[-4.35,4.35];r.back.forEach((p,k)=>panel(p,th,xs[k],2.15,z1+.16,0,4,2.5));
+    if(r.back.length===1)windowView2(4.35,z1+.16);}
+  /* path dots */
+  for(let z=z0-1;z>z1+.4;z-=1.25){const d=z-c;const off=(i===0||i===3||i===6)?0:2.7*Math.exp(-(d*d)/7);dotPts.push([i===0?-3.3*Math.exp(-((z+6)**2)/5):off,z,r.dot]);}
+});
+function windowView2(x,z){const fr=M({color:0xffffff,roughness:.4});plane(3.6,2.4,B({map:hualien}),x,2.15,z+.02);
+  for(const t of[-1,1]){box(x+t*1.8-.06,x+t*1.8+.06,.95,3.35,z-.05,z+.1,fr,false,false);box(x-1.8,x+1.8,2.15+t*1.2-.06,2.15+t*1.2+.06,z-.05,z+.1,fr,false,false);}}
+{const dg=new THREE.CircleGeometry(.11,20);const im=new THREE.InstancedMesh(dg,B({color:0xffffff}),dotPts.length);const o=new THREE.Object3D();
+ dotPts.forEach(([x,z,col],k)=>{o.position.set(x,.012,z);o.rotation.set(-Math.PI/2,0,0);o.updateMatrix();im.setMatrixAt(k,o.matrix);im.setColorAt(k,new THREE.Color(col));});scene.add(im);}
+
+/* plants and benches */
+function plant(x,z,s=1){const g=new THREE.Group();const p=new THREE.Mesh(new THREE.CylinderGeometry(.32*s,.24*s,.55*s,14),pot);p.position.y=.275*s;g.add(p);
+  for(let k=0;k<7;k++){const l=new THREE.Mesh(new THREE.IcosahedronGeometry(.32*s,0),leafM[k%3]);const a=k*0.9;l.position.set(Math.cos(a)*.22*s,(.75+((k*37)%10)/16)*s,Math.sin(a)*.22*s);l.scale.set(1,1.3,1);g.add(l);}
+  g.position.set(x,0,z);g.traverse(m=>{m.castShadow=SHADOWS;});scene.add(g);cols.push({x1:x-.35*s,x2:x+.35*s,z1:z-.35*s,z2:z+.35*s});}
+function tree(x,z){const g=new THREE.Group();const t=new THREE.Mesh(new THREE.CylinderGeometry(.09,.14,2.2,8),M({color:0x7a5536}));t.position.y=1.1;g.add(t);
+  for(const [a,b,c2,r] of [[0,2.5,0,.75],[.45,2.2,.2,.55],[-.4,2.25,-.2,.6],[.1,2.95,-.1,.5]]){const l=new THREE.Mesh(new THREE.IcosahedronGeometry(r,1),leafM[(r*10|0)%3]);l.position.set(a,b,c2);g.add(l);}
+  const p=new THREE.Mesh(new THREE.CylinderGeometry(.55,.45,.5,16),white);p.position.y=.25;g.add(p);
+  g.position.set(x,0,z);g.traverse(m=>{m.castShadow=SHADOWS;});scene.add(g);cols.push({x1:x-.55,x2:x+.55,z1:z-.55,z2:z+.55});}
+function bench(x,z,ry=0){const m=M({color:0x9c6b43,roughness:.6});const g=new THREE.Group();const top=new THREE.Mesh(new THREE.BoxGeometry(1.8,.08,.5),m);top.position.y=.45;g.add(top);for(const s of[-.75,.75]){const l=new THREE.Mesh(new THREE.BoxGeometry(.08,.45,.45),M({color:0x2a3446}));l.position.set(s,.225,0);g.add(l);}g.position.set(x,0,z);g.rotation.y=ry;g.traverse(o=>o.castShadow=SHADOWS);scene.add(g);const hx=ry?.3:.95,hz=ry?.95:.3;cols.push({x1:x-hx,x2:x+hx,z1:z-hz,z2:z+hz});}
+tree(-5.4,-2.6);tree(5.4,-2.6);plant(-6.2,-12.8);plant(6.2,-12.8);
+windowView(HW-.02,2.2,-8,-Math.PI/2);
+bench(4.6,-8,Math.PI/2);
+plant(-6.2,zc(3)+6,1.2);plant(6.2,zc(3)-6,1.2);plant(-6.2,zc(3)-6,1.2);
+plant(-6.1,zc(6)+6);plant(6.1,zc(6)+6);plant(-6.1,zc(6)-6);plant(6.1,zc(6)-6);
+for(const i of[1,2])bench(-3.9,zc(i),Math.PI/2);
+
+/* ================= centrepieces ================= */
+/* ---- About us wall: edit TEAM to change names, roles or add photos (photo: a data: URL) ---- */
+const TEAM=[
+ {name:'Nabila Fitrie Naia Salsabila',short:'Nabila',role:'Exhibitor',photo:null},
+ {name:'Safira Dwi Sufyaningsih',short:'Safira',role:'Exhibitor',photo:null},
+ {name:'黃詩惠 Valerie Austin',short:'Valerie',role:'Exhibitor',photo:null}];
+{const W2=6.6,H2=3,z=-7.2,x=-HW+.02,k=isTouch?.6:1,cw=Math.round(2048*k),ch=Math.round(2048*H2/W2*k);
+ const tt=ctex(cw,ch,g=>{g.scale(k,k);const w=2048,h=2048*H2/W2;const gr=g.createLinearGradient(0,0,w,h);gr.addColorStop(0,'#7895df');gr.addColorStop(1,'#5cb89f');g.fillStyle=gr;g.fillRect(0,0,w,h);
+  g.fillStyle='#fff';g.font=`700 96px ${FONT}`;g.fillText('About us · 關於我們',110,170);
+  g.globalAlpha=.85;g.font=`400 44px ${FONT}`;g.fillText('The team behind the Merge Museum · Digital Media Planning, Tzu Chi University',110,245);g.globalAlpha=1;
+  const cw2=560,gap=(w-220-cw2*3)/2;
+  TEAM.forEach((m,i)=>{const cx=110+i*(cw2+gap),cy=320;g.fillStyle='rgba(255,255,255,.96)';g.beginPath();g.roundRect?g.roundRect(cx,cy,cw2,250+250,36):g.rect(cx,cy,cw2,500);g.fill();
+   const px=cx+cw2/2,py=cy+150;g.fillStyle=['#e8c36a','#ffe39a','#ffb8a6'][i];g.beginPath();g.arc(px,py,105,0,7);g.fill();
+   g.fillStyle='#0f1b2d';g.textAlign='center';g.font=`700 92px ${FONT}`;g.fillText(m.short[0],px,py+32);
+   g.font=`700 46px ${FONT}`;g.fillStyle='#1f5fa8';g.fillText(m.short,px,cy+322);
+   g.font=`400 30px ${FONT}`;g.fillStyle='#0f1b2d';g.fillText(m.name,px,cy+372);
+   g.font=`600 32px ${FONT}`;g.fillStyle='#17806f';g.fillText(m.role,px,cy+432);g.textAlign='left';});
+  g.fillStyle='#fff';g.globalAlpha=.9;g.font=`400 40px ${FONT}`;g.fillText('We asked 33 students and staff how the merger feels. This museum is what they told us.',110,h-70);g.globalAlpha=1;});
+ box(x-.03,x+.06,2.1-H2/2-.08,2.1+H2/2+.08,z-W2/2-.08,z+W2/2+.08,M({color:0x2a3446,roughness:.5}),false,false);
+ const tm=plane(W2,H2,B({map:tt}),x+.08,2.1,z,Math.PI/2);
+ TEAM.forEach((m,i)=>{if(!m.photo)return;const im=new Image();im.onload=()=>{const c=tm.material.map.image,g=c.getContext('2d'),s=c.width/2048,cw2=560,gap=(2048-220-cw2*3)/2,px=110+i*(cw2+gap)+cw2/2,py=470;g.save();g.beginPath();g.arc(px*s,py*s,105*s,0,7);g.clip();const r=Math.max(210/im.width,210/im.height)*s;g.drawImage(im,px*s-im.width*r/2,py*s-im.height*r/2,im.width*r,im.height*r);g.restore();tm.material.map.needsUpdate=true;};im.src=m.photo;});
+ inter.push({x:-5,z,r:2.2,label:'Meet the team',act:()=>modal(`<h2>About us · 關於我們</h2><p>The Merge Museum is a Digital Media Planning project at Tzu Chi University, built from our own Campus Culture Survey.</p><ul>${TEAM.map(m=>`<li><b>${m.name}</b> · ${m.role}</li>`).join('')}</ul><p class="zh">Meet in the Middle · 中間見</p><button class="go">Start the tour</button>`)});}
+
+const anim=[];
+function plinth(x,z,r=.85,h=.8,col=0xffffff){const p=new THREE.Mesh(new THREE.CylinderGeometry(r,r*1.05,h,40),M({color:col,roughness:.4}));p.position.set(x,h/2,z);p.castShadow=p.receiveShadow=SHADOWS;scene.add(p);cols.push({x1:x-r,x2:x+r,z1:z-r,z2:z+r});return p;}
+/* entrance poster */
+const posterMat=B({color:0xffffff});
+{const z=-6,pw=4.8,ph=3.2;box(-pw/2-.12,pw/2+.12,.55,.55+ph+.24,z-.08,z+.08,trim);plane(pw,ph,posterMat,0,.67+ph/2,z+.09);
+ const back=ctex(1024,680,(g,w,h)=>{const gr=g.createLinearGradient(0,0,w,h);gr.addColorStop(0,'#7895df');gr.addColorStop(1,'#5cb89f');g.fillStyle=gr;g.fillRect(0,0,w,h);g.fillStyle='#fff';g.textAlign='center';g.font=`700 92px ${FONT}`;g.fillText('Meet in the Middle',w/2,h/2-30);g.font=`700 72px ${FONT}`;g.fillText('中間見',w/2,h/2+70);g.font=`400 34px ${FONT}`;g.fillText('Two schools · three campuses · one university',w/2,h/2+160);});
+ plane(pw,ph,B({map:back}),0,.67+ph/2,z-.09,Math.PI);
+ inter.push({x:0,z:-3.6,r:1.8,label:'Read the survey poster',act:()=>showSub('Our Campus Culture Survey: 33 responses. 84.6% academic track, 15.4% vocational track, so the findings are directional. Walk on to see the full story.','Survey recap poster')});}
+/* R1 lotus */
+{const c=zc(1);plinth(0,c,.9,.9,0xf3ead2);const g=new THREE.Group();
+ const pm=[M({color:0xffd6e0,roughness:.5,emissive:0xff9fb8,emissiveIntensity:.15}),M({color:0xfff3f6,roughness:.5,emissive:0xffffff,emissiveIntensity:.1})];
+ for(let k=0;k<10;k++){const p=new THREE.Mesh(new THREE.SphereGeometry(.5,16,12),pm[0]);p.scale.set(.32,.12,.9);const a=k/10*Math.PI*2;p.position.set(Math.cos(a)*.32,0,Math.sin(a)*.32);p.rotation.set(0,-a,0);p.rotateZ(.5);g.add(p);}
+ for(let k=0;k<7;k++){const p=new THREE.Mesh(new THREE.SphereGeometry(.4,16,12),pm[1]);p.scale.set(.3,.14,.75);const a=k/7*Math.PI*2+.3;p.position.set(Math.cos(a)*.18,.12,Math.sin(a)*.18);p.rotation.set(0,-a,0);p.rotateZ(.95);g.add(p);}
+ const core=new THREE.Mesh(new THREE.SphereGeometry(.14,16,12),M({color:0xe8c36a,emissive:0xe8a33a,emissiveIntensity:.5,metalness:.4,roughness:.3}));core.position.y=.18;g.add(core);
+ g.position.set(0,1.05,c);g.traverse(o=>o.castShadow=SHADOWS);scene.add(g);anim.push(t=>{g.rotation.y=t*.15;g.position.y=1.05+Math.sin(t*.8)*.04;});
+ const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:0xffd98a,transparent:true,opacity:.7,depthWrite:false,blending:THREE.AdditiveBlending}));sp.scale.set(2.6,2.6,1);sp.position.set(0,1.2,c);scene.add(sp);}
+/* R2 nursing lamp */
+{const c=zc(2);plinth(0,c,.8,1,0xf0f6f2);const brass=M({color:0xd4a84f,metalness:.7,roughness:.3});const g=new THREE.Group();
+ const body=new THREE.Mesh(new THREE.SphereGeometry(.32,24,16),brass);body.scale.set(1,.55,.8);g.add(body);
+ const sp=new THREE.Mesh(new THREE.CylinderGeometry(.05,.09,.45,12),brass);sp.rotation.z=Math.PI/2.6;sp.position.set(.38,.08,0);g.add(sp);
+ const hd=new THREE.Mesh(new THREE.TorusGeometry(.2,.035,8,20,Math.PI),brass);hd.position.set(-.34,.06,0);hd.rotation.z=Math.PI/2;g.add(hd);
+ const fl=new THREE.Mesh(new THREE.ConeGeometry(.07,.26,12),B({color:0xffb347}));fl.position.set(.56,.3,0);g.add(fl);
+ g.position.set(0,1.22,c);g.traverse(o=>o.castShadow=SHADOWS);scene.add(g);
+ const gl=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:0xffc070,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));gl.scale.set(1.6,1.6,1);gl.position.set(.56,1.52,c);scene.add(gl);
+ anim.push(t=>{const f=1+Math.sin(t*13)*.06+Math.sin(t*7.3)*.05;fl.scale.set(f,1+(f-1)*2,f);gl.material.opacity=.65+Math.sin(t*9)*.12;g.rotation.y=Math.sin(t*.3)*.5;});}
+/* R3 campus map */
+{const c=zc(3),S=7;const mt=ctex(1024,1024,(g,w,h)=>{g.fillStyle='#d9efcf';g.fillRect(0,0,w,h);g.fillStyle='#8fcbe8';g.beginPath();g.moveTo(w,0);g.lineTo(w*.78,0);g.bezierCurveTo(w*.86,h*.4,w*.8,h*.7,w*.9,h);g.lineTo(w,h);g.fill();
+  g.fillStyle='#b5d9a3';g.beginPath();g.moveTo(0,0);g.lineTo(w*.22,0);g.bezierCurveTo(w*.16,h*.3,w*.26,h*.6,w*.14,h);g.lineTo(0,h);g.fill();
+  g.strokeStyle='#ffffff';g.lineWidth=14;g.beginPath();g.moveTo(w*.1,h*.3);g.lineTo(w*.75,h*.42);g.moveTo(w*.4,0);g.lineTo(w*.5,h);g.stroke();
+  g.setLineDash([22,18]);g.strokeStyle='#1f5fa8';g.lineWidth=10;g.beginPath();g.moveTo(w*.5,h*.22);g.lineTo(w*.68,h*.62);g.lineTo(w*.32,h*.74);g.closePath();g.stroke();g.setLineDash([]);
+  g.fillStyle='#1f5fa8';g.font=`700 44px ${FONT}`;g.fillText('Free shuttle',w*.4,h*.53);
+  g.fillStyle='#2f6f8f';g.font=`600 38px ${FONT}`;g.fillText('Pacific Ocean',w*.8,h*.93);g.fillStyle='#3f7a55';g.fillText('Mountains',w*.02,h*.06);
+  g.fillStyle='#5b6b80';g.font=`400 30px ${FONT}`;g.fillText('Schematic map, not to scale',w*.03,h*.97);});
+ const m=plane(S,S,M({map:mt,roughness:.9}),0,.01,c,0,-Math.PI/2);m.receiveShadow=SHADOWS;
+ const pins=[['中央 Central',.5,.22,0xe8a33a],['建國 Jianguo',.68,.62,0x17806f],['介仁 Jieren',.32,.74,0x1f5fa8]];
+ pins.forEach(([n,u,v,col])=>{const x=(u-.5)*S,z=c+(v-.5)*S;const st=new THREE.Mesh(new THREE.CylinderGeometry(.05,.05,1.6,10),M({color:0xffffff}));st.position.set(x,.8,z);scene.add(st);
+  const hd=new THREE.Mesh(new THREE.SphereGeometry(.2,20,14),M({color:col,emissive:col,emissiveIntensity:.3}));hd.position.set(x,1.7,z);hd.castShadow=SHADOWS;scene.add(hd);
+  const lt=ctex(512,128,(g,w,h)=>{g.fillStyle='#fff';g.beginPath();g.roundRect?g.roundRect(4,4,w-8,h-8,50):g.rect(4,4,w-8,h-8);g.fill();g.fillStyle='#'+col.toString(16).padStart(6,'0');g.textAlign='center';g.font=`700 58px ${FONT}`;g.fillText(n,w/2,84);});
+  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:lt,toneMapped:false}));s.scale.set(1.5,.375,1);s.position.set(x,2.15,z);scene.add(s);
+  anim.push(t=>{hd.position.y=1.7+Math.sin(t*1.5+x)*.06;});});}
+/* R4 merge rings and ribbons */
+{const c=zc(4);const rb=ctex(1024,1024,(g,w,h)=>{g.clearRect(0,0,w,h);g.lineCap='round';
+  const rib=(col,x0)=>{g.strokeStyle=col;g.lineWidth=70;g.globalAlpha=.85;g.beginPath();g.moveTo(x0,h);g.bezierCurveTo(x0,h*.6,w/2,h*.62,w/2,h*.42);g.stroke();};
+  rib('#9db4e8',w*.08);rib('#8fd6c0',w*.92);const lg=g.createLinearGradient(w*.4,0,w*.6,0);lg.addColorStop(0,'#9db4e8');lg.addColorStop(1,'#8fd6c0');g.strokeStyle=lg;g.lineWidth=110;g.beginPath();g.moveTo(w/2,h*.44);g.lineTo(w/2,0);g.stroke();});
+ plane(12,12,M({map:rb,transparent:true,roughness:.8}),0,.012,c,0,-Math.PI/2);
+ plinth(0,c,.85,.7,0xffffff);
+ const ga=new THREE.Mesh(new THREE.TorusGeometry(.75,.14,20,60,Math.PI),M({color:0x9db4e8,metalness:.2,roughness:.4})),gb=new THREE.Mesh(new THREE.TorusGeometry(.75,.14,20,60,Math.PI),M({color:0x8fd6c0,metalness:.2,roughness:.4}));
+ const g=new THREE.Group();g.add(ga,gb);g.position.set(0,1.75,c);g.traverse(o=>o.castShadow=SHADOWS);scene.add(g);
+ anim.push(t=>{const k=(Math.sin(t*.6)+1)/2;ga.position.x=-k*.6;gb.position.x=k*.6;ga.rotation.z=0;gb.rotation.z=Math.PI;g.rotation.y=t*.25;});
+ const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:0x9fe0ff,transparent:true,opacity:.5,depthWrite:false,blending:THREE.AdditiveBlending}));sp.scale.set(3,3,1);sp.position.set(0,1.75,c);scene.add(sp);}
+/* R5 bus seats + voices */
+let seat14=null,s14ring=null,seat14Mat=null;
+{const c=zc(5);const seatMat=M({color:0x9db4e8,roughness:.8});seat14Mat=M({color:0xff5a3c,emissive:0xff5a3c,emissiveIntensity:.25});const dark=M({color:0x2a3446});
+ const xs=[-1.35,-.45,.45,1.35];[[c+.7,13],[c-.8,17]].forEach(([z,n0])=>xs.forEach((x,j)=>{const n=n0+j,m=n===14?seat14Mat:seatMat;
+  box(x-.36,x+.36,.38,.5,z-.28,z+.28,m,false);box(x-.36,x+.36,.5,1.15,z+.22,z+.34,m,false);box(x-.3,x+.3,0,.38,z-.2,z+.2,dark,false);
+  if(n===14)seat14={x,z};}));
+ cols.push({x1:-1.75,x2:1.75,z1:c-1.1,z2:c+1.06});
+ box(-1.9,-1.84,0,1.15,c-1.2,c+1.2,M({color:0xf5a3b5,roughness:.6}),false);box(1.84,1.9,0,1.15,c-1.2,c+1.2,M({color:0xf5a3b5,roughness:.6}),false);
+ const lt=ctex(512,160,(g,w,h)=>{g.fillStyle='#ff5a3c';g.fillRect(0,0,w,h);g.fillStyle='#fff';g.textAlign='center';g.font=`700 60px ${FONT}`;g.fillText('Bus Seat 14',w/2,72);g.font=`400 34px ${FONT}`;g.fillText('Take a seat',w/2,124);});
+ const s=new THREE.Sprite(new THREE.SpriteMaterial({map:lt,toneMapped:false}));s.scale.set(1.3,.4,1);s.position.set(seat14.x,1.75,seat14.z);scene.add(s);
+ s14ring=new THREE.Mesh(new THREE.RingGeometry(.5,.62,40),B({color:0xff5a3c}));s14ring.rotation.x=-Math.PI/2;s14ring.position.set(seat14.x,.02,seat14.z+1.15);scene.add(s14ring);
+ inter.push({x:seat14.x,z:seat14.z+1.2,r:1.0,label:'Take Seat 14',act:sitDown});
+ const voices=[[3.9,c+4,'Campus feels chill and casual, but people mostly mind their own business.'],[-3.9,c+4,"The biggest unspoken rule on campus? Don't take my bike!"],[3.9,c-3.6,'Same school name, but it can feel like 換湯不換藥, new soup, same medicine.'],[-3.9,c-3.6,'My best memory is lunch at the same table with people from the other campus.']];
+ const spk=ctex(256,256,(g)=>{g.fillStyle='#1f5fa8';g.beginPath();g.arc(128,128,124,0,7);g.fill();g.fillStyle='#fff';g.fillRect(70,100,36,56);g.beginPath();g.moveTo(104,100);g.lineTo(152,62);g.lineTo(152,194);g.lineTo(104,156);g.fill();g.strokeStyle='#fff';g.lineWidth=12;g.beginPath();g.arc(160,128,36,-.9,.9);g.stroke();g.beginPath();g.arc(160,128,62,-.8,.8);g.stroke();});
+ voices.forEach(([x,z,q],k)=>{box(x-.07,x+.07,0,1.2,z-.07,z+.07,M({color:0xffffff}),true);const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:spk,toneMapped:false}));sp.scale.set(.5,.5,1);sp.position.set(x,1.5,z);scene.add(sp);
+  anim.push(t=>{sp.position.y=1.5+Math.sin(t*2+k)*.04;});
+  inter.push({x:x*.7,z,r:1.4,label:'Listen to voice '+(k+1),act:()=>speak(q,'Paraphrased from Campus Culture Survey answers',k+1)});});}
+/* hanging logo banners: TCU in room 1, TCUST in room 2, today's Tzu Chi University in the last room.
+   Each shows the school's logo file (logo_tcu.png, logo_tcust.png, logo_now.png) when one is added, and its name either way. */
+const LOGOS=[{room:1,file:'logo_tcu.png',zh:'慈濟大學',en:'Tzu Chi University',sub:'1994 to 2024',col:'#5b7fc7'},
+ {room:2,file:'logo_tcust.png',zh:'慈濟科技大學',en:'Tzu Chi University of Science and Technology',sub:'1989 to 2024',col:'#33997f'},
+ {room:6,file:'logo_now.png',zh:'慈濟大學',en:'Tzu Chi University',sub:'One university since 1 August 2024',col:'#d1912a'}];
+LOGOS.forEach(L=>{const z=-L.room*D-3.2,y=3.6,bw=2.6,bh=1.6;let img=null;
+  const draw=(g,w,h)=>{g.clearRect(0,0,w,h);g.fillStyle='#fff';rr(g,0,0,w,h,40);g.fill();g.strokeStyle=L.col;g.lineWidth=14;rr(g,18,18,w-36,h-36,30);g.stroke();
+    g.textAlign='center';g.fillStyle=L.col;
+    if(img){g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';const r=Math.min((w-170)/img.width,330/img.height);const iw=img.width*r,ih=img.height*r;g.drawImage(img,w/2-iw/2,80+(360-ih)/2,iw,ih);
+      g.font=`500 46px ${FONT}`;g.fillStyle='#7d7a95';g.fillText(L.sub,w/2,h-80,w-120);}
+    else{g.font=`700 ${L.zh.length>4?120:150}px ${FONT}`;g.fillText(L.zh,w/2,275,w-120);g.font=`700 ${L.en.length>20?44:70}px ${FONT}`;g.fillStyle='#3b3a5a';g.fillText(L.en,w/2,385,w-120);g.font=`500 44px ${FONT}`;g.fillStyle='#7d7a95';g.fillText(L.sub,w/2,465,w-120);}};
+  const cv=document.createElement('canvas');cv.width=1024;cv.height=630;draw(cv.getContext('2d'),1024,630);
+  const tx=new THREE.CanvasTexture(cv);tx.encoding=THREE.sRGBEncoding;
+  const im=new Image();im.onload=()=>{img=im;draw(cv.getContext('2d'),1024,630);tx.needsUpdate=true;};im.onerror=()=>{};im.src=L.file;
+  const mat=B({map:tx,transparent:true,side:THREE.DoubleSide});plane(bw,bh,mat,0,y,z);
+  const rod=M({color:0xc9c3b8,roughness:.4});for(const sx of[-1,1])box(sx*1.1-.015,sx*1.1+.015,y+bh/2,H,z-.015,z+.015,rod,false,false);
+  box(-bw/2,bw/2,y+bh/2,y+bh/2+.05,z-.03,z+.03,M({color:new THREE.Color(L.col),roughness:.5}),false,false);});
+
+/* R6 medallion + word wall */
+{const c=zc(6);const med=ctex(1024,1024,(g,w)=>{const gr=g.createLinearGradient(0,0,w,w);gr.addColorStop(0,'#7895df');gr.addColorStop(1,'#5cb89f');g.fillStyle=gr;g.beginPath();g.arc(512,512,500,0,7);g.fill();g.strokeStyle='#fff';g.lineWidth=10;g.beginPath();g.arc(512,512,440,0,7);g.stroke();g.fillStyle='#fff';g.textAlign='center';g.font=`700 150px ${FONT}`;g.fillText('中間見',512,520);g.font=`600 60px ${FONT}`;g.fillText('You are in the middle',512,640);g.font=`400 42px ${FONT}`;g.fillText('Central · Jieren · Jianguo',512,720);});
+ plane(3.4,3.4,M({map:med,transparent:true,roughness:.4}),0,.014,c,0,-Math.PI/2);
+ const ww=ctex(2048,700,(g,w,h)=>{g.fillStyle='#ffffff';g.fillRect(0,0,w,h);g.fillStyle='#0f1b2d';g.font=`700 64px ${FONT}`;g.fillText('One Word Booth · 一字亭',70,110);g.fillStyle='#5b6b80';g.font=`400 38px ${FONT}`;g.fillText('Survey answers to "campus life in one word"',70,165);
+  const words=[['Connected',150,'#1f5fa8'],['Peace',120,'#17806f'],['Love',140,'#ff5a3c'],['Crowded',96,'#c98a00'],['Loud',84,'#7a4fb3'],['so-so',78,'#5b6b80']];let x=70,y=360;
+  words.forEach(([t,s,cl])=>{g.font=`700 ${s}px ${FONT}`;const wd=g.measureText(t).width;if(x+wd>w-70){x=70;y+=170;}g.fillStyle=cl;g.fillText(t,x,y);x+=wd+70;});});
+ plane(6.2,2.12,B({map:ww}),-3.45,2.2,-LEN+.03);
+ /* film screen: the team's video, shown at the end of the walk */
+ const fz=-LEN+.03,fx=3.4;box(fx-2.95,fx+2.95,.62,3.98,fz,fz+.12,M({color:0x2b2f45,roughness:.5}),false);
+ const ft=ctex(1280,720,(g,w,h)=>{const gr=g.createLinearGradient(0,0,w,h);gr.addColorStop(0,'#f5a3b5');gr.addColorStop(.55,'#c4a8ec');gr.addColorStop(1,'#7f9be0');g.fillStyle=gr;g.fillRect(0,0,w,h);
+  g.fillStyle='rgba(255,255,255,.95)';g.beginPath();g.arc(w/2,h/2-40,110,0,7);g.fill();g.fillStyle='#e0798b';g.beginPath();g.moveTo(w/2-34,h/2-100);g.lineTo(w/2-34,h/2+20);g.lineTo(w/2+62,h/2-40);g.closePath();g.fill();
+  g.fillStyle='#fff';g.textAlign='center';g.font=`700 74px ${FONT}`;g.fillText('Our film · 我們的影片',w/2,h/2+160);g.font=`500 40px ${FONT}`;g.fillText('The last stop of the Merge Museum',w/2,h/2+225);});
+ plane(5.6,3.15,B({map:ft}),fx,2.3,fz+.13);
+ inter.push({x:fx,z:-LEN+1.9,r:1.7,label:'Watch our film',act:openFilm});
+
+ for(let k=0;k<6;k++){const a=k/6*Math.PI*2+.5;const st=new THREE.Mesh(new THREE.CylinderGeometry(.26,.26,.45,20),M({color:[0x9db4e8,0x8fd6c0,0xf5a3b5,0xffd58a,0xc4a8ec,0xa8dca0][k],roughness:.6}));st.position.set(Math.cos(a)*2.6,.225,c+Math.sin(a)*2.6);st.castShadow=SHADOWS;scene.add(st);}
+ inter.push({x:0,z:c,r:1.4,label:'Stand in the middle',act:finale});}
+
+/* ================= walking visitors: 3D figures built from the team's own drawings =================
+   Each body part is a 3D shape whose front is painted with the matching part of the drawing (front projection),
+   so the figures look like the drawings from the front and stay solid from every side. */
+const CH_TEX=['char1_tex.jpg','char2_tex.jpg','char3_tex.jpg','char4_tex.jpg'];
+const CHARS=[
+ {w:317,head:[158,145,158,145,122],hb:[30,240],extra:[[88,298,19],[88,322,19],[88,345,18],[232,298,19],[232,322,19],[232,345,18]],
+  torso:[160,266,350,41,28],tb:[175,335],skirt:[158,345,478,48,72],arms:[[116,300,94,380,9],[204,300,221,380,9]],legs:[[140,470,498,9],[176,470,498,9]],shoes:[[140,503,14,9],[176,503,14,9]]},
+ {w:302,head:[151,135,148,135,118],hb:[150,60],extra:[[14,205,22],[288,205,22]],
+  torso:[151,268,380,40,28],tb:[130,350],arms:[[111,296,89,380,9],[192,296,210,380,9]],legs:[[128,376,494,23],[174,376,494,23]],shoes:[[128,501,22,11],[174,501,22,11]]},
+ {w:302,head:[151,135,148,135,118],hb:[150,60],extra:[[14,205,22],[288,205,22]],
+  torso:[151,268,380,40,28],tb:[130,350],arms:[[111,296,89,380,9],[192,296,210,380,9]],legs:[[128,376,494,23],[174,376,494,23]],shoes:[[128,501,22,11],[174,501,22,11]]},
+ {w:329,head:[165,145,163,148,126],hb:[30,250],extra:[[282,52,26]],
+  torso:[156,262,370,42,29],tb:[170,345],arms:[[111,300,95,370,9],[204,300,216,370,9]],legs:[[140,366,492,23],[182,366,492,23]],shoes:[[138,500,18,10],[184,500,18,10]]}];
+const FIG_H=1.45,PXS=FIG_H/512;
+function buildFigure(def,tex){
+  const W=def.w,X=px=>(px-W/2)*PXS,Y=py=>(512-py)*PXS;
+  const mat=new THREE.MeshToonMaterial({map:tex}),matD=new THREE.MeshToonMaterial({map:tex,side:THREE.DoubleSide});
+  const proj=(geo,back,thr=-.15)=>{const p=geo.attributes.position,n=geo.attributes.normal,uv=new Float32Array(p.count*2);
+    for(let k=0;k<p.count;k++){let u=(p.getX(k)/PXS+W/2)/W,v=p.getY(k)/PXS/512;
+      if(back&&n.getZ(k)<thr){u=back[0]/W;v=1-back[1]/512;}
+      uv[k*2]=Math.min(.999,Math.max(.001,u));uv[k*2+1]=Math.min(.999,Math.max(.001,v));}
+    geo.setAttribute('uv',new THREE.BufferAttribute(uv,2));return geo;};
+  const ell=(cx,cy,rx,ry,rz,seg=28)=>{const g=new THREE.SphereGeometry(1,seg,Math.round(seg*.75));g.scale(rx*PXS,ry*PXS,rz*PXS);g.translate(X(cx),Y(cy),0);return g;};
+  const limb=(x0,y0,x1,y1,r)=>{const a=new THREE.Vector3(X(x0),Y(y0),0),b=new THREE.Vector3(X(x1),Y(y1),0),L=a.distanceTo(b);
+    const g=new THREE.CylinderGeometry(r*PXS,r*PXS*.9,L,14,1);const cap=new THREE.SphereGeometry(r*PXS*.95,12,8);cap.translate(0,-L/2,0);
+    const merged=mergeGeo([g,cap]);merged.applyMatrix4(new THREE.Matrix4().makeRotationZ(Math.atan2(b.x-a.x,a.y-b.y)));merged.translate((a.x+b.x)/2,(a.y+b.y)/2,0);
+    const P2=merged.attributes.position,uv=new Float32Array(P2.count*2),dx=b.x-a.x,dy=b.y-a.y,LL=dx*dx+dy*dy;
+    for(let k=0;k<P2.count;k++){const px=P2.getX(k),py=P2.getY(k),t=Math.max(0,Math.min(1,((px-a.x)*dx+(py-a.y)*dy)/LL)),cx=a.x+dx*t,cy=a.y+dy*t,qx=cx+(px-cx)*.5,qy=cy+(py-cy)*.5;
+      uv[k*2]=Math.min(.999,Math.max(.001,(qx/PXS+W/2)/W));uv[k*2+1]=Math.min(.999,Math.max(.001,qy/PXS/512));}
+    merged.setAttribute('uv',new THREE.BufferAttribute(uv,2));return merged;};
+  const mesh=(geo,m=mat)=>{const o=new THREE.Mesh(geo,m);o.castShadow=SHADOWS;return o;};
+  const root=new THREE.Group(),body=new THREE.Group();root.add(body);
+  /* head (hair + face) */
+  const [hx,hy,hrx,hry,hrz]=def.head,hp=new THREE.Vector3(X(hx),Y(hy)-hry*PXS*.6,0);
+  const head=new THREE.Group();head.position.copy(hp);body.add(head);
+  const hg=proj(ell(hx,hy,hrx,hry,hrz,32),def.hb,.22);hg.translate(-hp.x,-hp.y,0);head.add(mesh(hg));
+  def.extra.forEach(([x,y,r])=>{const g=proj(ell(x,y,r,r,r*.9,14),null);g.translate(-hp.x,-hp.y,(y>hy+hry*.6?.0:0));head.add(mesh(g));});
+  /* torso */
+  const [tx,ty0,ty1,trx,trz]=def.torso,tg=new THREE.CylinderGeometry(1,.95,(ty1-ty0)*PXS,24,3);tg.scale(trx*PXS,1,trz*PXS);tg.translate(X(tx),(Y(ty0)+Y(ty1))/2,0);
+  const sh=new THREE.SphereGeometry(1,20,10,0,Math.PI*2,0,Math.PI/2);sh.scale(trx*1.05*PXS,18*PXS,trz*PXS);sh.translate(X(tx),Y(ty0)-2*PXS,0);
+  body.add(mesh(proj(mergeGeo([tg,sh]),def.tb)));
+  if(def.skirt){const [sx,sy0,sy1,r0,r1]=def.skirt,sg=new THREE.CylinderGeometry(1,1,(sy1-sy0)*PXS,28,4,true);
+    const p=sg.attributes.position;for(let k=0;k<p.count;k++){const t=(p.getY(k)/((sy1-sy0)*PXS))+.5,r=(r1+(r0-r1)*t)*PXS;p.setX(k,p.getX(k)*r);p.setZ(k,p.getZ(k)*r*.75);}
+    sg.computeVertexNormals();sg.translate(X(sx),(Y(sy0)+Y(sy1))/2,0);body.add(mesh(proj(sg,null),matD));}
+  /* arms and legs on pivots */
+  const arms=def.arms.map(([x0,y0,x1,y1,r])=>{const g=limb(x0,y0,x1,y1,r),pv=new THREE.Group();pv.position.set(X(x0),Y(y0),0);g.translate(-X(x0),-Y(y0),0);pv.add(mesh(g));body.add(pv);return pv;});
+  const legs=def.legs.map(([x,y0,y1,r],k)=>{const g=limb(x,y0,x,y1,r),pv=new THREE.Group();pv.position.set(X(x),Y(y0),0);
+    const [sx,sy,sw,shh]=def.shoes[k],sg=proj(ell(sx,sy,sw,shh,sw*1.3,14),null);sg.translate(0,0,sw*PXS*.35);
+    const all=mergeGeo([g,sg]);all.translate(-X(x),-Y(y0),0);pv.add(mesh(all));root.add(pv);return pv;});
+  root.userData={legs,arms,body,head};return root;}
+function mergeGeo(list){let n=0;const parts=list.map(g=>g.index?g.toNonIndexed():g);parts.forEach(g=>n+=g.attributes.position.count);
+  const pos=new Float32Array(n*3),nor=new Float32Array(n*3),hasUV=parts.every(g=>g.attributes.uv),uv=hasUV?new Float32Array(n*2):null;let o=0;
+  parts.forEach(g=>{pos.set(g.attributes.position.array,o*3);nor.set(g.attributes.normal.array,o*3);if(uv)uv.set(g.attributes.uv.array,o*2);o+=g.attributes.position.count;});
+  const m=new THREE.BufferGeometry();m.setAttribute('position',new THREE.BufferAttribute(pos,3));m.setAttribute('normal',new THREE.BufferAttribute(nor,3));if(uv)m.setAttribute('uv',new THREE.BufferAttribute(uv,2));return m;}
+const visitors=[];
+{const shadowTex=ctex(128,128,c=>{const r=c.createRadialGradient(64,64,0,64,64,64);r.addColorStop(0,'rgba(20,25,35,.4)');r.addColorStop(1,'rgba(20,25,35,0)');c.fillStyle=r;c.fillRect(0,0,128,128);});
+ const texs=CH_TEX.map(src=>{const t=new THREE.TextureLoader().load(src);t.encoding=THREE.sRGBEncoding;t.anisotropy=4;return t;});
+ const route=lane=>{const s=Math.sign(lane),pts=[{x:lane,z:-3}];
+   for(let i=0;i<ROOMS.length;i++){const c=zc(i),z0=-i*D,z1=-(i+1)*D;
+     if(i>0)pts.push({x:s*.7,z:z0-.9});
+     pts.push({x:lane,z:c+3.5,p:1});pts.push({x:lane,z:c-3.5,p:1});
+     if(i<ROOMS.length-1)pts.push({x:s*.7,z:z1+.9});}
+   return pts;};
+ const lanes=[-2.9,3.0,-5.0,5.4,3.0,-2.9,5.4,-5.0];
+ lanes.forEach((lane,k)=>{const fig=buildFigure(CHARS[k%4],texs[k%4]);scene.add(fig);
+   const sh=new THREE.Mesh(new THREE.PlaneGeometry(.8,.8),new THREE.MeshBasicMaterial({map:shadowTex,transparent:true,depthWrite:false}));sh.rotation.x=-Math.PI/2;scene.add(sh);
+   const pts=route(lane),idx=(Math.floor((k/lanes.length)*pts.length)+2)%pts.length;
+   visitors.push({fig,sh,pts,i:idx,dir:k%2?-1:1,x:pts[idx].x,z:pts[idx].z,wait:0,ph:Math.random()*6,spd:.7+Math.random()*.2,yaw:0,lane});});}
+function moveVisitors(dt){const t=clock.elapsedTime;
+  for(const v of visitors){let moving=false,ty=v.yaw;
+    if(v.wait>0){v.wait-=dt;ty=v.lane<0?-Math.PI/2:Math.PI/2;}
+    else{const tg=v.pts[v.i],dx=tg.x-v.x,dz=tg.z-v.z,d=Math.hypot(dx,dz);
+      if(d<.05){if(tg.p)v.wait=2.5+Math.random()*4;if(v.i+v.dir<0||v.i+v.dir>=v.pts.length)v.dir*=-1;v.i+=v.dir;}
+      else{const st2=Math.min(d,v.spd*dt),nx=v.x+dx/d*st2,nz=v.z+dz/d*st2;ty=Math.atan2(dx,dz);
+        if(Math.hypot(nx-P.x,nz-P.z)>.7){v.x=nx;v.z=nz;moving=true;}}}
+    let da=ty-v.yaw;da=Math.atan2(Math.sin(da),Math.cos(da));v.yaw+=da*Math.min(1,dt*6);
+    const u=v.fig.userData,m=moving?1:0;if(moving)v.ph+=dt*v.spd*10;
+    const sw=Math.sin(v.ph)*m;
+    u.legs[0].rotation.x=sw*.55;u.legs[1].rotation.x=-sw*.55;
+    u.arms[0].rotation.x=-sw*.5;u.arms[1].rotation.x=sw*.5;
+    u.body.position.y=m*Math.abs(Math.cos(v.ph))*.035+(1-m)*Math.sin(t*1.6+v.ph)*.006;
+    u.head.rotation.z=m*Math.sin(v.ph)*.04;u.head.rotation.x=(1-m)*(Math.sin(t*.7+v.ph)*.05-.04);
+    v.fig.position.set(v.x,0,v.z);v.fig.rotation.y=v.yaw;
+    v.sh.position.set(v.x,.015,v.z);}}
+
+/* ================= mini-game kiosks ================= */
+const GAMES=[
+ {id:'timeline',room:2,x:6.35,dz:6.3,name:'Timeline Rush',col:'#5b7fc7'},
+ {id:'campus',room:3,x:6.3,dz:5.4,name:'Campus Match',col:'#d1912a'},
+ {id:'memory',room:4,x:6.35,dz:5.6,name:'Merge Memory',col:'#8c6bc8'},
+ {id:'guess',room:5,x:6.35,dz:6.3,name:'Guess the %',col:'#e0607a'},
+ {id:'hello',room:6,x:-6.3,dz:3.6,name:'Catch the Hellos',col:'#33997f'}];
+let gamesWon=[];try{gamesWon=JSON.parse(localStorage.getItem('mm-games')||'[]')}catch(e){}
+$('gamesCt').textContent=`Games ${gamesWon.length}/5`;
+GAMES.forEach(gm=>{const z=zc(gm.room)+gm.dz,x=gm.x,s=Math.sign(x),col=new THREE.Color(gm.col);
+  const body=M({color:0xffffff,roughness:.5}),trim2=M({color:col,roughness:.5,emissive:col,emissiveIntensity:.15});
+  box(x-.45,x+.45,0,1.05,z-.4,z+.4,body);box(x-.47,x+.47,0,.12,z-.42,z+.42,trim2,false);box(x-.45,x+.45,1.05,1.12,z-.4,z+.4,trim2,false);
+  const scr=ctex(512,400,(g,w,h)=>{const gr=g.createLinearGradient(0,0,w,h);gr.addColorStop(0,gm.col);gr.addColorStop(1,'#f5a3b5');g.fillStyle=gr;g.fillRect(0,0,w,h);
+    g.fillStyle='rgba(255,255,255,.9)';g.font=`600 34px ${FONT}`;g.textAlign='center';g.fillText('MINI GAME',w/2,90);g.font=`700 58px ${FONT}`;g.fillStyle='#fff';
+    const words=gm.name.split(' ');g.fillText(words.slice(0,2).join(' '),w/2,190);if(words.length>2)g.fillText(words.slice(2).join(' '),w/2,256);g.font=`600 30px ${FONT}`;g.fillText('Walk up and press play',w/2,340);});
+  const sp=plane(.86,.68,B({map:scr}),x,1.5,z,-s*Math.PI/2);sp.rotation.order='YXZ';sp.rotation.set(-.2,-s*Math.PI/2,0);sp.position.x-=s*.06;
+  box(x-.03+s*.1,x+.03+s*.1,1.1,1.88,z-.46,z+.46,trim2,false,false);
+  const ring=new THREE.Mesh(new THREE.RingGeometry(.55,.66,36),B({color:col}));ring.rotation.x=-Math.PI/2;ring.position.set(x-s*1.05,.02,z);scene.add(ring);
+  anim.push(t=>{ring.scale.setScalar(1+Math.sin(t*3+x)*.07);});
+  inter.push({x:x-s*1.1,z,r:1.3,label:'Play: '+gm.name,act:()=>openGame(gm)});});
+
+/* floating dust motes */
+const motes=(()=>{const n=isTouch?260:520,pos=new Float32Array(n*3);for(let k=0;k<n;k++){pos[k*3]=(Math.random()-.5)*HW*2;pos[k*3+1]=Math.random()*H;pos[k*3+2]=-Math.random()*LEN;}
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));
+ const p=new THREE.Points(g,new THREE.PointsMaterial({size:.06,map:glowTex,transparent:true,opacity:.75,depthWrite:false,color:0xfff3c8,blending:THREE.AdditiveBlending}));scene.add(p);return p;})();
+
+/* ================= player ================= */
+const P={x:0,z:-1.4,yaw:0,pitch:-.03};
+const keys={};let joyV={x:0,y:0};
+const modalOpen=()=>!$('modal').hidden;
+addEventListener('keydown',e=>{if(modalOpen()||!$('intro').hidden)return;keys[e.code]=true;if((e.code==='KeyE'||e.code==='Enter')&&near)near.act();});
+addEventListener('keyup',e=>keys[e.code]=false);
+let drag=null;
+canvas.addEventListener('pointerdown',e=>{drag={id:e.pointerId,x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);});
+canvas.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;const s=isTouch?.006:.0042;P.yaw-=(e.clientX-drag.x)*s;P.pitch=Math.max(-1.1,Math.min(1.1,P.pitch-(e.clientY-drag.y)*s));drag.x=e.clientX;drag.y=e.clientY;});
+canvas.addEventListener('pointerup',()=>drag=null);canvas.addEventListener('pointercancel',()=>drag=null);
+const joy=$('joy'),knob=joy.firstElementChild;let joyId=null;
+function joyMove(e){const r=joy.getBoundingClientRect();let dx=e.clientX-(r.left+60),dy=e.clientY-(r.top+60);const d=Math.hypot(dx,dy);if(d>45){dx*=45/d;dy*=45/d;}knob.style.transform=`translate(${dx}px,${dy}px)`;joyV={x:dx/45,y:dy/45};}
+joy.addEventListener('pointerdown',e=>{joyId=e.pointerId;joy.setPointerCapture(e.pointerId);joyMove(e);});
+joy.addEventListener('pointermove',e=>{if(e.pointerId===joyId)joyMove(e);});
+const joyEnd=()=>{joyId=null;joyV={x:0,y:0};knob.style.transform='';};joy.addEventListener('pointerup',joyEnd);joy.addEventListener('pointercancel',joyEnd);
+function blocked(x,z){const r=.3;for(const c of cols)if(x>c.x1-r&&x<c.x2+r&&z>c.z1-r&&z<c.z2+r)return true;for(const v of visitors)if(Math.hypot(v.x-x,v.z-z)<.5)return true;return false;}
+let near=null,stepT=0,bob=0,seated=false,curRoom=-1;
+$('act').addEventListener('click',()=>{if(near)near.act();});
+
+/* ================= audio ================= */
+/* Modern gallery soundtrack, all synthesised: soft ambient piano over a warm pad (Cmaj7 · Am7 · Fmaj7 · G6),
+   a sparse melody on top, each gallery in its own key. No recordings are used. */
+const SH=[0,0,2,-3,5,-2,0];
+const PROG=[{bass:48,ch:[60,64,67,71]},{bass:45,ch:[57,60,64,67]},{bass:41,ch:[57,60,64,65]},{bass:43,ch:[55,59,62,64]}];
+const MEL=[72,74,76,79,81,84];
+const AMB=[{ocean:.1,dens:1},{ocean:0,dens:1},{ocean:0,dens:1.1},{ocean:.8,dens:.8},{ocean:.1,dens:1.2},{ocean:0,dens:.9},{ocean:.15,dens:1}];
+let ac=null,master,verb,ocean,busG,muted=false,whiteBuf,nextBar=0,bar=0,key=0,nextKey=0,musicG;
+const BEAT=60/66,mf=m=>440*Math.pow(2,(m-69)/12);
+function initAudio(){
+  try{ac=new (window.AudioContext||window.webkitAudioContext)();}catch(e){return;}
+  const sr=ac.sampleRate;
+  master=ac.createGain();master.gain.value=.9;master.connect(ac.destination);
+  const len=sr*3;whiteBuf=ac.createBuffer(1,len,sr);const brown=ac.createBuffer(1,len,sr);
+  const w=whiteBuf.getChannelData(0),b=brown.getChannelData(0);let last=0;for(let i=0;i<len;i++){w[i]=Math.random()*2-1;last=(last+.02*w[i])/1.02;b[i]=last*3.5;}
+  const ir=ac.createBuffer(2,sr*3.6,sr);for(let ch=0;ch<2;ch++){const d=ir.getChannelData(ch);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,2.8);}
+  verb=ac.createConvolver();verb.buffer=ir;const vg=ac.createGain();vg.gain.value=.6;verb.connect(vg);vg.connect(master);
+  musicG=ac.createGain();musicG.gain.value=0;const tone=ac.createBiquadFilter();tone.type='lowpass';tone.frequency.value=4200;musicG.connect(tone);tone.connect(master);tone.connect(verb);
+  musicG.gain.setTargetAtTime(1,ac.currentTime,1.5);
+  const loop=(buf,f)=>{const s=ac.createBufferSource();s.buffer=buf;s.loop=true;const fl=ac.createBiquadFilter();fl.type='lowpass';fl.frequency.value=f;s.connect(fl);s.start();return fl;};
+  ocean=ac.createGain();ocean.gain.value=0;const og=ac.createGain();og.gain.value=.5;loop(whiteBuf,480).connect(og);og.connect(ocean);ocean.connect(master);
+  const wl=ac.createOscillator(),wg=ac.createGain();wl.frequency.value=.08;wg.gain.value=.45;wl.connect(wg);wg.connect(og.gain);wl.start();
+  busG=ac.createGain();busG.gain.value=0;loop(brown,160).connect(busG);const hum=ac.createOscillator(),hg=ac.createGain();hum.frequency.value=46;hg.gain.value=.12;hum.connect(hg);hg.connect(busG);hum.start();busG.connect(master);
+  nextBar=ac.currentTime+.4;
+}
+function piano(m,t,vol=.06,out){if(!ac)return;const f=mf(m),dec=Math.max(1.2,4.2-(m-48)*.06);
+  [[1,1],[2,.42],[3,.16],[4,.07]].forEach(([h,a],k)=>{const o=ac.createOscillator(),g=ac.createGain();o.type=k?'sine':'triangle';o.frequency.value=f*h;o.detune.value=(Math.random()-.5)*5;
+    g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vol*a,t+.008);g.gain.exponentialRampToValueAtTime(vol*a*.35,t+.25);g.gain.exponentialRampToValueAtTime(.0001,t+dec/h**.5);
+    o.connect(g);g.connect(out||musicG);o.start(t);o.stop(t+dec+.1);});}
+function padChord(notes,t,dur){notes.forEach(m=>{[-6,6].forEach(dt=>{const o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.value=mf(m);o.detune.value=dt;
+  g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(.011,t+dur*.4);g.gain.linearRampToValueAtTime(.0001,t+dur+.6);o.connect(g);g.connect(musicG);o.start(t);o.stop(t+dur+.7);});});}
+function scheduleBar(t,dens){if(key!==nextKey&&bar%4===0)key=nextKey;const c=PROG[bar%4],tr=m=>m+key,dur=BEAT*4;
+  padChord(c.ch.map(tr),t,dur);
+  piano(tr(c.bass),t,.07);piano(tr(c.bass+7),t+BEAT*2,.04);
+  const slots=[0,.5,1,1.5,2,2.5,3,3.5];slots.forEach(s=>{if(Math.random()<.36*dens){const n=c.ch[Math.random()*4|0]+12;piano(tr(n),t+s*BEAT+Math.random()*.02,.035+Math.random()*.02);}});
+  if(Math.random()<.55){const n=MEL[Math.random()*MEL.length|0];piano(tr(n),t+[0,1,2][Math.random()*3|0]*BEAT,.05);if(Math.random()<.5)piano(tr(MEL[Math.max(0,MEL.indexOf(n)-1)]),t+3*BEAT,.04);}
+  bar++;}
+function footstep(){if(!ac||muted)return;const s=ac.createBufferSource();s.buffer=whiteBuf;const f=ac.createBiquadFilter();f.type='bandpass';f.frequency.value=700;f.Q.value=1.4;const g=ac.createGain(),t=ac.currentTime;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.05,t+.01);g.gain.exponentialRampToValueAtTime(.0001,t+.12);s.connect(f);f.connect(g);g.connect(master);g.connect(verb);s.start(t,Math.random()*2,.15);}
+function chime(){if(!ac||muted)return;const t=ac.currentTime;[79,84,88].forEach((m,i)=>piano(m+key,t+i*.12,.07,master));}
+function setRoomAudio(i){if(!ac)return;nextKey=SH[i];ocean.gain.setTargetAtTime(AMB[i].ocean*.05,ac.currentTime,1.5);}
+function tickAudio(ri,P){if(!ac||muted)return;const now=ac.currentTime;
+  if(nextBar<now)nextBar=now+.1;
+  while(nextBar<now+.35){scheduleBar(nextBar,AMB[ri].dens);nextBar+=BEAT*4;}
+  const dBus=ri===5?Math.hypot(P.x,P.z-zc(5)):99;busG.gain.setTargetAtTime(dBus<5?.22*(1-dBus/5):0,now,.4);}
+$('mute').addEventListener('click',()=>{muted=!muted;$('mute').textContent=muted?'Sound off':'Sound on';$('mute').setAttribute('aria-pressed',muted);if(master)master.gain.value=muted?0:.9;if(muted){try{speechSynthesis.cancel()}catch(e){}stopVoice();}});
+
+/* ================= interactions ================= */
+let subT=null;
+function showSub(text,who){const s=$('sub');s.innerHTML='';const p=document.createElement('div');p.textContent=text;const sm=document.createElement('small');sm.textContent=who||'';s.append(p,sm);s.style.display='block';clearTimeout(subT);subT=setTimeout(()=>s.style.display='none',Math.max(4500,text.length*70));}
+/* one calm female voice: the most natural female English voice this device has */
+let VOICES=[];
+function loadVoices(){try{const all=speechSynthesis.getVoices().filter(v=>/^en[-_]/i.test(v.lang));
+  const F=/Samantha|Ava|Allison|Zoe|Serena|Karen|Moira|Tessa|Aria|Jenny|Sonia|Libby|Emma|Michelle|Natasha|Clara|Zira|Susan|Hazel|Fiona|Victoria|Kate|Nicky|Joanna|Salli|Kendra|Kimberly|Ivy|Amy|Female|Google US English/i;
+  const Mx=/Daniel|Guy|Ryan|Brian|Alex\b|David|Mark|George|Tom\b|Aaron|Arthur|Fred|Rishi|Oliver|Male|Christopher|Eric|Andrew|Roger|Steffan|Thomas|Gordon|Lee\b|Evan|Nathan|Matthew|Joey|Justin/i;
+  const score=v=>{const n=v.name;let s=0;if(F.test(n))s+=60;if(Mx.test(n))s-=200;if(/natural|neural|online/i.test(n))s+=30;if(/premium|enhanced/i.test(n))s+=25;
+    if(/en[-_](US|GB)/i.test(v.lang))s+=5;if(/compact|eloquence|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Deranged|Hysterical|Junior|Organ|Pipe|Trinoids|Whisper|Wobble|Zarvox|Grandma|Grandpa|Shelley|Flo|Sandy/i.test(n))s-=300;return s;};
+  const best=all.sort((a,b)=>score(b)-score(a))[0];VOICES=best&&score(best)>-100?[best]:[];}catch(e){}}
+try{loadVoices();speechSynthesis.onvoiceschanged=loadVoices;}catch(e){}
+/* recorded voice clips (calm female voice) for the four quotes; the device voice is only a fallback */
+const VOICE_SRC=n=>'audio/voice'+n+'.mp3';let voiceEl=null;
+function stopVoice(){if(voiceEl){try{voiceEl.pause()}catch(e){}voiceEl=null;}if(master&&!muted)master.gain.value=.9;}
+function speak(q,who,n){showSub('“'+q+'”',who);stopVoice();try{speechSynthesis.cancel()}catch(e){}if(muted)return;
+  if(n){try{const a=new Audio(VOICE_SRC(n));a.volume=1;voiceEl=a;if(master)master.gain.value=.35;a.onended=()=>{if(voiceEl===a)stopVoice();};
+    a.play().catch(()=>{if(voiceEl===a){voiceEl=null;if(master&&!muted)master.gain.value=.9;speakTTS(q);}});return;}catch(e){}}
+  speakTTS(q);}
+function speakTTS(q){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(q.replace('換湯不換藥, ',''));
+  if(!VOICES.length)loadVoices();if(VOICES.length){u.voice=VOICES[0];u.lang=u.voice.lang;}else u.lang='en-US';
+  u.rate=.84;u.pitch=1;u.volume=.95;speechSynthesis.speak(u);}catch(e){}}
+function modal(html,onClose){const m=$('modal');$('modalBody').innerHTML=html;m.hidden=false;for(const k in keys)keys[k]=false;const b=$('modalBody').querySelector('.go');if(b){b.focus();b.onclick=()=>{m.hidden=true;onClose&&onClose();};}}
+function sitDown(){seated=true;P.x=seat14.x;P.z=seat14.z;P.yaw=0;P.pitch=-.05;
+  setTimeout(()=>modal(`<h2>Bus Seat 14</h2><p class="zh">Headphones off. Hello on.</p><p>Every day the shuttle carries students between three campuses, and many ride in silence with headphones on. Today's challenge: say hello to one person from another major or campus.</p><button class="go">I'll say hello today</button>`,()=>{addStamp(5);seated=false;P.x=seat14.x;P.z=seat14.z+1.4;}),600);}
+const FILM_URL='https://drive.google.com/file/d/11VI-oC0aX3ttRJxKqZ_s1gYxdoLJStaL/view';
+function openFilm(){modal(`<h2>Our film · 我們的影片</h2><p>The last stop of the walk. Our team's video for Meet in the Middle opens in Google Drive in a new tab. Come back here when it ends.</p><a class="go film" href="${FILM_URL}" target="_blank" rel="noopener">Play the film</a><button class="go ghost" style="margin-top:10px">Back to the museum</button>`);
+  const gb=$('modalBody').querySelector('.ghost');if(gb)gb.onclick=()=>{$('modal').hidden=true;};}
+function finale(){addStamp(6);const n=stamps.length;
+  modal(`<div class="stampbig">MEET<br>IN THE<br>MIDDLE</div><h2>${n===6?'Passport complete':'You reached the middle'}</h2><p>You walked from two roots, through three campuses, to one middle. ${n===6?'All 6 stamps collected.':`You have ${n} of 6 stamps; open the map to visit the rooms you missed.`}</p><p class="zh">One University, More Possibilities.</p><p>Before you leave, watch our film on the screen at the end wall.</p><button class="go">Keep exploring</button>`);}
+/* ================= mini games ================= */
+const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]];}return a;};
+function winGame(gm,msg){if(!gamesWon.includes(gm.id)){gamesWon.push(gm.id);try{localStorage.setItem('mm-games',JSON.stringify(gamesWon))}catch(e){}}
+  $('gamesCt').textContent=`Games ${gamesWon.length}/5`;chime();toast(`${gm.name} cleared · ${gamesWon.length} of 5 games`);return `<p class="gwin">${msg}</p>`;}
+function gameShell(gm,intro,inner){modal(`<p class="gtag" style="background:${gm.col}">Mini game</p><h2>${gm.name}</h2><p>${intro}</p><div id="gbox">${inner}</div><button class="go">Close</button>`);}
+let helloRun=null;
+function openGame(gm){if(helloRun){cancelAnimationFrame(helloRun);helloRun=null;}
+  if(gm.id==='timeline'){
+    const ev=[[1989,'Tzu Chi Nursing Junior College opens'],[1994,'Tzu Chi Medical College opens'],[1999,'The nursing college becomes an institute of technology'],[2000,'Renamed Tzu Chi University'],[2015,'Renamed Tzu Chi University of Science and Technology'],[2024,'The two schools merge into one']];
+    gameShell(gm,'Tap the events from oldest to newest.',`<ol class="tl" id="tl"></ol><div class="gopts" id="gopts"></div><p class="note" id="gmsg">Mistakes: 0</p>`);
+    let next=0,miss=0;$('gopts').innerHTML=shuffle(ev).map(([y,t])=>`<button data-y="${y}">${t}</button>`).join('');
+    $('gopts').querySelectorAll('button').forEach(b=>b.onclick=()=>{const y=+b.dataset.y;
+      if(y===ev[next][0]){next++;b.remove();const li=document.createElement('li');li.innerHTML=`<b>${y}</b> `;li.append(b.textContent);$('tl').append(li);
+        if(next===ev.length)$('gopts').innerHTML=winGame(gm,miss?`Done with ${miss} mistake${miss>1?'s':''}. Two roots, one timeline.`:'Perfect! Two roots, one timeline.');}
+      else{miss++;b.classList.add('bad');setTimeout(()=>b.classList.remove('bad'),400);$('gmsg').textContent='Mistakes: '+miss;}});}
+  if(gm.id==='campus'){
+    const qs=shuffle([['College of Nursing','Jianguo'],['College of Medicine','Central'],['College of Engineering and Technology','Central'],['College of Humanities, Communication and Social Sciences','Jieren'],['College of Management and Smart Sustainability','Jieren']]);
+    gameShell(gm,'Which campus is each college on?','<div id="cq"></div>');let i=0,score=0;
+    const show=()=>{if(i===qs.length){$('cq').innerHTML=score>=4?winGame(gm,`${score} of 5 right. You know your way around all three campuses.`):`<p class="gwin">${score} of 5 right. Get 4 to clear it.</p><button class="gbtn" id="again">Try again</button>`;if($('again'))$('again').onclick=()=>openGame(gm);return;}
+      const [c,a]=qs[i];$('cq').innerHTML=`<p class="note">Question ${i+1} of 5 · score ${score}</p><p class="gq">${c}</p><div class="gopts row">${['Central','Jieren','Jianguo'].map(o=>`<button data-o="${o}">${o}</button>`).join('')}</div>`;
+      $('cq').querySelectorAll('button').forEach(b=>b.onclick=()=>{const ok=b.dataset.o===a;if(ok)score++;b.classList.add(ok?'good':'bad');$('cq').querySelectorAll('button').forEach(x=>{x.disabled=true;if(x.dataset.o===a)x.classList.add('good');});setTimeout(()=>{i++;show();},750);});};show();}
+  if(gm.id==='memory'){
+    const pairs=[['1989','TCUST founded'],['1994','TCU founded'],['2024','The merger'],['Jianguo','Nursing'],['Central','Medicine'],['Jieren','Humanities']];
+    const cards=shuffle(pairs.flatMap((p,k)=>[{k,t:p[0]},{k,t:p[1]}]));
+    gameShell(gm,'Flip two cards to find each matching pair.',`<div class="mem">${cards.map((c,i)=>`<button data-i="${i}"><span>${c.t}</span></button>`).join('')}</div><p class="note" id="gmsg">Flips: 0</p>`);
+    let open=[],flips=0,found=0,lock=false;const bs=[...$('gbox').querySelectorAll('.mem button')];
+    bs.forEach(b=>b.onclick=()=>{if(lock||b.classList.contains('up'))return;b.classList.add('up');open.push(b);
+      if(open.length===2){flips++;$('gmsg').textContent='Flips: '+flips;const [p,q]=open;
+        if(cards[p.dataset.i].k===cards[q.dataset.i].k){p.classList.add('done');q.classList.add('done');open=[];found++;if(found===pairs.length)$('gmsg').outerHTML=winGame(gm,`All pairs in ${flips} flips. Different roots, one memory.`);}
+        else{lock=true;setTimeout(()=>{p.classList.remove('up');q.classList.remove('up');open=[];lock=false;},800);}}});}
+  if(gm.id==='guess'){
+    const qs=[['What % of respondents rate cross-major contact 3 out of 5?',38.5],['What % of staff commute between campuses more since the merger?',54.5],['What % hide out in the dining hall between classes?',23.1],['What % mainly spend time at Central, the campus in the middle?',7.7]];
+    gameShell(gm,'Guess our survey results. The closer you are, the more points.','<div id="cq"></div>');let i=0,pts=0;
+    const show=()=>{if(i===qs.length){$('cq').innerHTML=pts>=200?winGame(gm,`${pts} points out of 400. You read campus life well.`):`<p class="gwin">${pts} points out of 400. Get 200 to clear it.</p><button class="gbtn" id="again">Try again</button>`;if($('again'))$('again').onclick=()=>openGame(gm);return;}
+      const [q,a]=qs[i];$('cq').innerHTML=`<p class="note">Round ${i+1} of 4 · ${pts} points</p><p class="gq">${q}</p><div class="gslide"><input type="range" id="gr" min="0" max="100" value="50" aria-label="Your guess"><b id="gv">50%</b></div><button class="gbtn" id="gok">Lock in</button><p id="gres"></p>`;
+      $('gr').oninput=()=>$('gv').textContent=$('gr').value+'%';
+      $('gok').onclick=()=>{const g=+$('gr').value,p=Math.max(0,Math.round(100-Math.abs(g-a)*3));pts+=p;$('gok').disabled=true;$('gr').disabled=true;$('gres').innerHTML=`Answer: <b>${a}%</b>. You guessed ${g}%: +${p} points.`;setTimeout(()=>{i++;show();},1600);};};show();}
+  if(gm.id==='hello'){
+    gameShell(gm,'Headphones off, hello on! Move the basket and catch 10 hellos in 25 seconds. Dodge the headphones.',`<canvas id="hc" width="340" height="400"></canvas><p class="note" id="gmsg">Use the arrow keys, or drag the basket.</p>`);
+    const cv=$('hc'),g=cv.getContext('2d'),W=340,Hh=400,words=['Hello','你好','Halo','Hai','嗨','Hi'];let bx=W/2,items=[],score=0,t0=performance.now(),last=t0,spawn=0,done=false;const ks={};
+    const kd=e=>{ks[e.key]=true;},ku=e=>{ks[e.key]=false;};addEventListener('keydown',kd);addEventListener('keyup',ku);
+    const mv=e=>{const r=cv.getBoundingClientRect();bx=Math.max(35,Math.min(W-35,(e.clientX-r.left)*W/r.width));};cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);mv(e);};cv.onpointermove=e=>{if(e.buttons||e.pointerType!=='mouse')mv(e);};
+    const loop=now=>{const dt=Math.min(.05,(now-last)/1000);last=now;const left=25-(now-t0)/1000;
+      if(!$('hc')||$('modal').hidden){removeEventListener('keydown',kd);removeEventListener('keyup',ku);return;}
+      if(ks.ArrowLeft)bx=Math.max(35,bx-320*dt);if(ks.ArrowRight)bx=Math.min(W-35,bx+320*dt);
+      spawn-=dt;if(spawn<=0&&left>0){items.push({x:20+Math.random()*(W-40),y:-20,v:110+Math.random()*90+(25-left)*4,bad:Math.random()<.28,w:words[Math.random()*words.length|0]});spawn=.55+Math.random()*.4;}
+      g.fillStyle='#f4effc';g.fillRect(0,0,W,Hh);
+      for(const it of items){it.y+=it.v*dt;
+        if(it.bad){g.strokeStyle='#4a4a5a';g.lineWidth=5;g.beginPath();g.arc(it.x,it.y,14,Math.PI,0);g.stroke();g.fillStyle='#4a4a5a';g.fillRect(it.x-19,it.y-4,9,15);g.fillRect(it.x+10,it.y-4,9,15);}
+        else{g.fillStyle='#fff';g.beginPath();g.ellipse(it.x,it.y,30,17,0,0,7);g.fill();g.strokeStyle='#9db4e8';g.lineWidth=2;g.stroke();g.fillStyle='#5b7fc7';g.font=`700 15px ${FONT}`;g.textAlign='center';g.fillText(it.w,it.x,it.y+5);}
+        if(!it.hit&&it.y>Hh-50&&it.y<Hh-22&&Math.abs(it.x-bx)<42){it.hit=true;score+=it.bad?-1:1;score=Math.max(0,score);}}
+      items=items.filter(it=>!it.hit&&it.y<Hh+30);
+      g.fillStyle='#f5a3b5';g.beginPath();g.moveTo(bx-38,Hh-46);g.lineTo(bx+38,Hh-46);g.lineTo(bx+28,Hh-16);g.lineTo(bx-28,Hh-16);g.closePath();g.fill();
+      g.fillStyle='#3b3a5a';g.textAlign='left';g.font=`700 18px ${FONT}`;g.fillText(`Hellos ${score}/10`,12,26);g.textAlign='right';g.fillText(`${Math.max(0,Math.ceil(left))}s`,W-12,26);
+      if(!done&&(score>=10||left<=0)){done=true;$('gmsg').innerHTML=score>=10?winGame(gm,`${score} hellos caught! Now try one for real today.`):`<span class="gwin">${score} hellos. Catch 10 to clear it.</span> <button class="gbtn" id="again">Try again</button>`;if($('again'))$('again').onclick=()=>openGame(gm);}
+      if(!done||items.length)helloRun=requestAnimationFrame(loop);else helloRun=null;};
+    helloRun=requestAnimationFrame(loop);}}
+
+$('mapBtn').addEventListener('click',()=>{const cols2=['#e0798b','#5b7fc7','#33997f','#d1912a','#8c6bc8','#e0607a','#d1912a'];
+  modal(`<h2>Museum map</h2><p class="note">Jump to any gallery. Stamps you have are ticked. Mini games: ${gamesWon.length} of 5 cleared (in rooms 2 to 6).</p><ul class="rl">${ROOMS.map((r,i)=>`<li><button data-r="${i}"><i style="background:${cols2[i]}">${i||'⌂'}</i>${r.name}<small>${i&&stamps.includes(i)?'✓ stamped':''}</small></button></li>`).join('')}</ul><button class="go">Close</button>`);
+  $('modalBody').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{const i=+b.dataset.r;P.x=0;P.z=i?zc(i)+5.6:-1.4;P.yaw=0;P.pitch=-.03;seated=false;$('modal').hidden=true;});});
+
+/* ================= loop ================= */
+const clock=new THREE.Clock();
+function frame(){
+  const dt=Math.min(clock.getDelta(),.05),t=clock.elapsedTime;
+  if(!seated&&!modalOpen()){
+    let f=0,s=0;
+    if(keys.KeyW||keys.ArrowUp)f+=1;if(keys.KeyS||keys.ArrowDown)f-=1;if(keys.KeyA)s-=1;if(keys.KeyD)s+=1;
+    if(keys.ArrowLeft)P.yaw+=1.8*dt;if(keys.ArrowRight)P.yaw-=1.8*dt;
+    f-=joyV.y;s+=joyV.x;const mag=Math.min(1,Math.hypot(f,s));
+    if(mag>.05){const n=Math.hypot(f,s)||1,sp=(keys.ShiftLeft?4.2:2.8)*mag*dt;f/=n;s/=n;
+      const dx=(-Math.sin(P.yaw)*f+Math.cos(P.yaw)*s)*sp,dz=(-Math.cos(P.yaw)*f-Math.sin(P.yaw)*s)*sp;
+      if(!blocked(P.x+dx,P.z))P.x+=dx;if(!blocked(P.x,P.z+dz))P.z+=dz;
+      bob+=dt*9*mag;stepT-=dt*mag;if(stepT<=0){footstep();stepT=.48;}}
+  }
+  const ri=Math.max(0,Math.min(ROOMS.length-1,Math.floor(-P.z/D)));
+  if(ri!==curRoom){curRoom=ri;$('roomName').textContent=ROOMS[ri].name;$('roomStep').textContent=ri?`Room ${ri} of 6 · ${ROOMS[ri].zh}`:'Welcome · 入口大廳';setRoomAudio(ri);roomLight.position.set(0,3.9,zc(ri));}
+  if(ri>=1&&ri!==5&&ri!==6&&P.z<zc(ri)+3)addStamp(ri);
+  tickAudio(ri,P);
+  const eyeY=seated?1.15:1.62+Math.sin(bob)*.022;
+  cam.position.set(P.x,eyeY,P.z);cam.rotation.set(P.pitch,P.yaw,0,'YXZ');
+  if(SHADOWS){sun.position.set(P.x+7,15,P.z+5);sun.target.position.set(P.x,0,P.z-3);sun.target.updateMatrixWorld();}
+  anim.forEach(a=>a(t));moveVisitors(dt);
+  s14ring.scale.setScalar(1+Math.sin(t*3)*.07);seat14Mat.emissiveIntensity=.2+Math.sin(t*3)*.12;
+  const mp=motes.geometry.attributes.position;for(let k=0;k<mp.count;k++){let y=mp.getY(k)+dt*.06;if(y>H)y=0;mp.setY(k,y);mp.setX(k,mp.getX(k)+Math.sin(t*.4+k)*dt*.03);}mp.needsUpdate=true;
+  let best=null,bd=1e9;
+  if(!seated&&!modalOpen())for(const it of inter){const d=Math.hypot(it.x-P.x,it.z-P.z);if(d<it.r&&d<bd){bd=d;best=it;}}
+  if(best!==near){near=best;$('prompt').style.display=near?'block':'none';if(near)$('actLabel').textContent=near.label;}
+  renderer.render(scene,cam);requestAnimationFrame(frame);
+}
+
+/* ================= start ================= */
+const enter=$('enter');
+function ready(){enter.disabled=false;enter.textContent='Enter the museum';$('enter2').disabled=false;}
+new THREE.TextureLoader().load('poster.jpg',tx=>{tx.encoding=THREE.sRGBEncoding;tx.anisotropy=renderer.capabilities.getMaxAnisotropy();posterMat.map=tx;posterMat.needsUpdate=true;ready();},undefined,ready);
+setTimeout(ready,5000);
+$('enter2').addEventListener('click',()=>enter.click());document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>$(b.dataset.go).scrollIntoView({behavior:'smooth'})));
+enter.addEventListener('click',()=>{$('intro').hidden=true;initAudio();try{ac&&ac.resume();}catch(e){}if(ac)setRoomAudio(0);});
+requestAnimationFrame(frame);
+}
+main().catch(fail);
+</script>
+</body>
+</html>
